@@ -9,7 +9,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Dict, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 DEFAULT_BASE = "https://api.easyyad.com/api/v1/sdk/bot"
 LOGGER = logging.getLogger("easyyad")
@@ -50,6 +50,55 @@ class Ad:
             confirm_within_seconds=int(payload.get("confirm_within_seconds") or 1800),
         )
 
+    def to_telegram(self, chat_id: Any = None) -> Tuple[str, Dict[str, Any]]:
+        """
+        Message Telegram prêt à envoyer : ``(méthode, paramètres)`` de l'API Bot, pour toute bibliothèque.
+
+        ``sendPhoto`` avec l'image (légende ≤ 1 024 caractères), ``sendMessage`` sinon. Exemples :
+          aiogram 3 : ``await bot.session.make_request``… ou plus simplement, selon la méthode,
+                      ``await bot.send_photo(**payload)`` / ``await bot.send_message(**payload)`` ;
+          pyTelegramBotAPI : ``bot.send_photo(**payload)`` / ``bot.send_message(**payload)``.
+        """
+        base: Dict[str, Any] = {"parse_mode": self.parse_mode or "HTML"}
+        if chat_id is not None:
+            base["chat_id"] = chat_id
+        if self.reply_markup:
+            base["reply_markup"] = self.reply_markup
+        if self.image_url and len(self.text) <= 1024:
+            return "sendPhoto", {**base, "photo": self.image_url, "caption": self.text}
+        return "sendMessage", {**base, "text": self.text}
+
+
+@dataclass(frozen=True)
+class Stats:
+    """Chiffres du bot sur une période (voir ``EasyAd.stats``)."""
+
+    period_days: int
+    share_percent: float
+    served: int
+    shown: int
+    unconfirmed: int
+    clicks: int
+    valid_clicks: int
+    earned_usd: str
+    pending_settlement: int
+    daily: List[Dict[str, Any]]
+
+    @classmethod
+    def from_payload(cls, b: Dict[str, Any]) -> "Stats":
+        return cls(
+            period_days=int(b.get("period_days") or 0),
+            share_percent=float(b.get("share_percent") or 0),
+            served=int(b.get("served") or 0),
+            shown=int(b.get("shown") or 0),
+            unconfirmed=int(b.get("unconfirmed") or 0),
+            clicks=int(b.get("clicks") or 0),
+            valid_clicks=int(b.get("valid_clicks") or 0),
+            earned_usd=str(b.get("earned_usd") or "0"),
+            pending_settlement=int(b.get("pending_settlement") or 0),
+            daily=list(b.get("daily") or []),
+        )
+
 
 def hash_user_id(user_id: Any, salt: str) -> str:
     """Empreinte stable d'un identifiant : nous n'avons jamais besoin de l'identifiant réel."""
@@ -76,6 +125,20 @@ class _Base:
         self.timeout = timeout
         self.raise_on_error = raise_on_error
         self.user_salt = user_salt or api_key
+
+    @property
+    def is_test(self) -> bool:
+        """True avec une clé de test (ea_test_…) : annonces factices, rien n'est compté ni payé."""
+        return self.api_key.startswith("ea_test_")
+
+    @staticmethod
+    def _stats_path(days: int) -> str:
+        d = max(1, min(90, int(days or 30)))
+        return f"/stats?days={d}"
+
+    @staticmethod
+    def _stats_from(body: Optional[Dict[str, Any]]) -> Optional[Stats]:
+        return Stats.from_payload(body) if body else None
 
     # -- préparation ----------------------------------------------------
 
@@ -160,12 +223,18 @@ class EasyAd(_Base):
         """Vérifie la clé et renvoie les réglages du bot. Pratique au démarrage."""
         return self._request("GET", "/health", None)
 
+    def stats(self, days: int = 30) -> Optional[Stats]:
+        """Chiffres du bot sur 1 à 90 jours : servies, confirmées, clics, gains réglés, détail par jour."""
+        return self._stats_from(self._request("GET", self._stats_path(days), None))
+
     def serve(self, *, user_id: Any, send: Callable[[Ad], Any], locale: Optional[str] = None) -> bool:
         """
         Raccourci : demande, envoie via ``send``, confirme.
 
         Si ``send`` lève une exception, rien n'est confirmé — donc rien n'est facturé ni payé.
         """
+        if not callable(send):
+            raise EasyAdError("serve() a besoin de send= : la fonction qui envoie l'annonce.", code="missing_send")
         ad = self.next_ad(user_id=user_id, locale=locale)
         if ad is None:
             return False
@@ -199,6 +268,31 @@ class AsyncEasyAd(_Base):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._client_factory = self._detect_backend()
+        self._client: Any = None              # connexion gardée d'un appel à l'autre (plus rapide)
+
+    async def __aenter__(self) -> "AsyncEasyAd":
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        """Ferme la connexion gardée ouverte. À appeler à l'arrêt du bot (ou utiliser ``async with``)."""
+        client, self._client = self._client, None
+        if client is not None:
+            await (client.aclose() if self._client_factory == "httpx" else client.close())
+
+    def _session(self) -> Any:
+        if self._client is None:
+            if self._client_factory == "httpx":
+                import httpx
+
+                self._client = httpx.AsyncClient(timeout=self.timeout)
+            else:
+                import aiohttp
+
+                self._client = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self.timeout))
+        return self._client
 
     async def next_ad(self, *, user_id: Any, locale: Optional[str] = None) -> Optional[Ad]:
         return self._ad_from(await self._request("POST", "/ads/next", self._next_payload(user_id, locale)))
@@ -213,9 +307,14 @@ class AsyncEasyAd(_Base):
     async def health(self) -> Optional[Dict[str, Any]]:
         return await self._request("GET", "/health", None)
 
+    async def stats(self, days: int = 30) -> Optional[Stats]:
+        return self._stats_from(await self._request("GET", self._stats_path(days), None))
+
     async def serve(
         self, *, user_id: Any, send: Callable[[Ad], Awaitable[Any]], locale: Optional[str] = None
     ) -> bool:
+        if not callable(send):
+            raise EasyAdError("serve() a besoin de send= : la fonction qui envoie l'annonce.", code="missing_send")
         ad = await self.next_ad(user_id=user_id, locale=locale)
         if ad is None:
             return False
@@ -242,19 +341,13 @@ class AsyncEasyAd(_Base):
         headers = self._headers(payload is not None)
 
         try:
+            client = self._session()
             if self._client_factory == "httpx":
-                import httpx
+                response = await client.request(method, url, json=payload, headers=headers)
+                return self._handle(response.status_code, response.text)
 
-                async with httpx.AsyncClient(timeout=self.timeout) as client:
-                    response = await client.request(method, url, json=payload, headers=headers)
-                    return self._handle(response.status_code, response.text)
-
-            import aiohttp
-
-            timeout = aiohttp.ClientTimeout(total=self.timeout)
-            async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.request(method, url, json=payload, headers=headers) as response:
-                    return self._handle(response.status, await response.text())
+            async with client.request(method, url, json=payload, headers=headers) as response:
+                return self._handle(response.status, await response.text())
         except EasyAdError:
             raise
         except Exception as exc:

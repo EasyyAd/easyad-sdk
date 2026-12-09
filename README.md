@@ -1,10 +1,10 @@
 # SDK EasyAd — publicités pour bots Telegram
 
-Affichez des publicités [EasyAd](https://easyyad.com) dans votre bot Telegram et touchez **50 %**
+Affichez des publicités [EasyAd](https://easyyad.com) dans votre bot Telegram et touchez **70 %**
 de ce que l'annonceur paie. Deux appels suffisent, et une panne de notre côté ne casse jamais
 votre bot.
 
-> **English** — Show [EasyAd](https://easyyad.com) ads in your Telegram bot and earn **50%** of
+> **English** — Show [EasyAd](https://easyyad.com) ads in your Telegram bot and earn **70%** of
 > what advertisers pay. Two calls are enough, and an outage on our side never breaks your bot.
 > Each package's README has a full English summary.
 
@@ -17,7 +17,8 @@ votre bot.
 | [`javascript/`](javascript/) | [`@easyyad/bot-sdk`](https://www.npmjs.com/package/@easyyad/bot-sdk) | Node 18+, grammY, Telegraf, telegram-bot-api |
 | [`python/`](python/) | [`easyyad`](https://pypi.org/project/easyyad/) | Python 3.9+, pyTelegramBotAPI, aiogram, python-telegram-bot |
 
-Les deux exposent la même chose : `nextAd` / `next_ad`, `markShown` / `mark_shown`, `serve`, `health`.
+Les deux exposent la même chose : `nextAd` / `next_ad`, `markShown` / `mark_shown`, `serve`, `health`,
+et depuis la 1.1 : `stats`, `toTelegram` / `to_telegram` et `isTest` / `is_test`.
 
 ## Démarrer en trois lignes
 
@@ -60,13 +61,14 @@ renvoie une annonce factice : de quoi tester l'intégration sans rien enregistre
 
 ## L'API derrière
 
-Les SDK ne font rien de plus que trois appels HTTP, le hachage de l'identifiant utilisateur et un
+Les SDK ne font rien de plus que quelques appels HTTP, le hachage de l'identifiant utilisateur et un
 repli silencieux en cas de panne. Si vous préférez appeler l'API directement :
 
 ```
 POST /api/v1/sdk/bot/ads/next           → une annonce, ou { "ad": null }
 POST /api/v1/sdk/bot/ads/{id}/shown     → confirme l'envoi ; c'est ce qui déclenche la rémunération
 GET  /api/v1/sdk/bot/health             → vérifie la clé et renvoie les réglages du bot
+GET  /api/v1/sdk/bot/stats?days=30      → chiffres du bot : servies, confirmées, clics, gains (1 à 90 jours)
 ```
 
 Authentification : `Authorization: Bearer <votre clé EasyAd>`. Base : `https://api.easyyad.com`.

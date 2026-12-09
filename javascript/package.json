@@ -1,7 +1,7 @@
 {
   "name": "@easyyad/bot-sdk",
-  "version": "1.0.1",
-  "description": "Show EasyAd ads in your Telegram bot and earn 50% of what advertisers pay. / Affichez des publicités EasyAd dans votre bot Telegram et soyez rémunéré.",
+  "version": "1.1.0",
+  "description": "Show EasyAd ads in your Telegram bot and earn 70% of what advertisers pay. / Affichez des publicités EasyAd dans votre bot Telegram et soyez rémunéré.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./src/index.js",

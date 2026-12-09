@@ -9,7 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from easyyad import Ad, EasyAd, EasyAdError, hash_user_id  # noqa: E402
+from easyyad import Ad, EasyAd, EasyAdError, Stats, hash_user_id  # noqa: E402
 
 AD_PAYLOAD = {
     "ad": {
@@ -211,6 +211,44 @@ class TestHealth(unittest.TestCase):
         self.assertEqual(body["bot"]["name"], "Mon bot")
         self.assertEqual(calls[0]["method"], "GET")
         self.assertIsNone(calls[0]["body"])
+
+class TestNouveautes(unittest.TestCase):
+    def test_stats_lit_les_chiffres_du_bot(self):
+        patch, calls = patch_urlopen([(200, {
+            "period_days": 7, "share_percent": 70, "served": 12, "shown": 10, "unconfirmed": 2, "clicks": 3,
+            "valid_clicks": 3, "earned_usd": "0.140000", "pending_settlement": 1,
+            "daily": [{"day": "2026-12-08", "shown": 10, "views": 10, "clicks": 3, "earned_usd": "0.140000"}],
+        })])
+        with patch:
+            s = EasyAd("ea_live_test").stats(days=7)
+        self.assertIsInstance(s, Stats)
+        self.assertEqual(s.share_percent, 70.0)
+        self.assertEqual(s.earned_usd, "0.140000")
+        self.assertTrue(calls[0]["url"].endswith("/stats?days=7"))
+
+    def test_stats_borne_la_periode(self):
+        patch, calls = patch_urlopen([(200, {"period_days": 90, "daily": []})])
+        with patch:
+            EasyAd("ea_live_test").stats(days=500)
+        self.assertTrue(calls[0]["url"].endswith("days=90"))
+
+    def test_to_telegram(self):
+        ad = Ad.from_payload(AD_PAYLOAD["ad"])
+        method, payload = ad.to_telegram(chat_id=42)
+        self.assertEqual(method, "sendMessage")
+        self.assertEqual(payload["chat_id"], 42)
+        self.assertEqual(payload["parse_mode"], "HTML")
+        photo = Ad.from_payload({**AD_PAYLOAD["ad"], "image_url": "https://x/y.jpg"})
+        method, payload = photo.to_telegram()
+        self.assertEqual(method, "sendPhoto")
+        self.assertEqual(payload["caption"], photo.text)
+        self.assertNotIn("chat_id", payload)
+
+    def test_cle_de_test_et_serve_sans_envoi(self):
+        self.assertTrue(EasyAd("ea_test_x").is_test)
+        self.assertFalse(EasyAd("ea_live_x").is_test)
+        with self.assertRaises(EasyAdError):
+            EasyAd("ea_live_x").serve(user_id=1, send=None)
 
 
 if __name__ == "__main__":

@@ -3,9 +3,9 @@
 > Le paquet s'appelle **easyyad**, comme le domaine : `easyad` était déjà pris sur PyPI par une
 > bibliothèque Active Directory sans rapport avec nous.
 
-Affichez des publicités EasyAd dans votre bot Telegram et touchez **50 %** de ce que l'annonceur paie.
+Affichez des publicités EasyAd dans votre bot Telegram et touchez **70 %** de ce que l'annonceur paie.
 
-> **English** — Show EasyAd ads in your Telegram bot and earn **50%** of what advertisers pay.
+> **English** — Show EasyAd ads in your Telegram bot and earn **70%** of what advertisers pay.
 > `pip install easyyad` (or `easyyad[async]` for aiogram), create `EasyAd(api_key=...)`, then call
 > `next_ad(...)` and `mark_shown(...)` after your bot has answered. Python 3.9+, no required dependency.
 > Full documentation: https://easyyad.com/docs
@@ -90,6 +90,31 @@ else:
 
 easyad.mark_shown(ad.placement_id)
 ```
+
+## Message Telegram prêt à envoyer
+
+`ad.to_telegram(chat_id)` renvoie la méthode de l'API Bot (`sendPhoto` avec l'image, `sendMessage` sinon)
+et ses paramètres :
+
+```python
+method, payload = ad.to_telegram(chat_id=message.chat.id)
+if method == "sendPhoto":
+    await bot.send_photo(**payload)        # aiogram 3 / pyTelegramBotAPI
+else:
+    await bot.send_message(**payload)
+```
+
+## Vos chiffres
+
+```python
+s = easyad.stats(days=7)                    # 1 à 90 jours, 30 par défaut
+print(s.shown, s.clicks, s.earned_usd, s.share_percent)
+```
+
+`easyad.is_test` vaut `True` avec une clé de test (`ea_test_…`).
+
+Le client asynchrone garde maintenant sa connexion ouverte d'un appel à l'autre : fermez-la à l'arrêt
+du bot avec `await easyad.aclose()`, ou utilisez `async with AsyncEasyAd(...) as easyad:`.
 
 ## Vérifier l'intégration
 
