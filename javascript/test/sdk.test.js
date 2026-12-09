@@ -168,3 +168,41 @@ test('health renvoie la réponse du serveur', async () => {
   const h = await new EasyAd({ apiKey: 'k' }).health();
   assert.equal(h.bot.name, 'Mon bot');
 });
+
+test('stats : chiffres du bot, période bornée', async () => {
+  const calls = withFetch(() => ({ status: 200, body: {
+    period_days: 7, share_percent: 70, served: 12, shown: 10, unconfirmed: 2, clicks: 3, valid_clicks: 3,
+    earned_usd: '0.140000', pending_settlement: 1, daily: [{ day: '2026-12-08', shown: 10, views: 10, clicks: 3, earned_usd: '0.140000' }],
+  } }));
+  const s = await new EasyAd({ apiKey: 'ea_live_test' }).stats({ days: 7 });
+  assert.match(calls[0].url, /\/stats\?days=7$/);
+  assert.equal(calls[0].init.method, 'GET');
+  assert.equal(s.sharePercent, 70);
+  assert.equal(s.earnedUsd, '0.140000');
+  assert.equal(s.daily[0].shown, 10);
+
+  const calls2 = withFetch(() => ({ status: 200, body: { period_days: 90, daily: [] } }));
+  await new EasyAd({ apiKey: 'ea_live_test' }).stats({ days: 500 });
+  assert.match(calls2[0].url, /days=90$/);
+});
+
+test('toTelegram : photo avec légende, ou message texte', async () => {
+  const { toTelegram } = await import('../src/index.js');
+  const ad = { text: '<b>Offre</b>', parseMode: 'HTML', replyMarkup: { inline_keyboard: [] }, imageUrl: null };
+  assert.deepEqual(toTelegram(ad, 42).method, 'sendMessage');
+  assert.equal(toTelegram(ad, 42).payload.chat_id, 42);
+  assert.equal(toTelegram(ad).payload.text, '<b>Offre</b>');
+  const photo = toTelegram({ ...ad, imageUrl: 'https://x/y.jpg' }, 1);
+  assert.equal(photo.method, 'sendPhoto');
+  assert.equal(photo.payload.caption, '<b>Offre</b>');
+  assert.equal(photo.payload.photo, 'https://x/y.jpg');
+  // Légende trop longue pour une photo : message texte
+  assert.equal(toTelegram({ ...ad, imageUrl: 'https://x/y.jpg', text: 'a'.repeat(1100) }).method, 'sendMessage');
+  assert.throws(() => toTelegram(null), EasyAdError);
+  assert.equal(new EasyAd({ apiKey: 'ea_test_x' }).isTest, true);
+  assert.equal(new EasyAd({ apiKey: 'ea_live_x' }).isTest, false);
+});
+
+test('serve sans fonction d\'envoi : erreur claire', async () => {
+  await assert.rejects(() => new EasyAd({ apiKey: 'ea_live_test' }).serve({ userId: 1 }), /send/);
+});
