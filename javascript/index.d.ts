@@ -36,12 +36,39 @@ export declare class EasyAdError extends Error {
   constructor(message: string, extra?: { status?: number; code?: string; retryAfterSeconds?: number | null });
 }
 
+export interface EasyAdStats {
+  periodDays: number;
+  /** Votre part de ce que paie l'annonceur, en % (70 par défaut). */
+  sharePercent: number;
+  served: number;
+  shown: number;
+  unconfirmed: number;
+  clicks: number;
+  validClicks: number;
+  earnedUsd: string;
+  pendingSettlement: number;
+  daily: Array<{ day: string; shown: number; views: number; clicks: number; earnedUsd: string }>;
+}
+
+export interface TelegramMessage {
+  method: 'sendPhoto' | 'sendMessage';
+  payload: Record<string, unknown>;
+}
+
+/** Message Telegram prêt à envoyer (méthode de l'API Bot et paramètres), pour toute bibliothèque. */
+export declare function toTelegram(ad: EasyAdAd, chatId?: string | number): TelegramMessage;
+
 export declare class EasyAd {
   constructor(options: EasyAdOptions);
   nextAd(params: NextAdParams): Promise<EasyAdAd | null>;
   markShown(placementId: string): Promise<boolean>;
   health(): Promise<Record<string, unknown> | null>;
   serve(params: NextAdParams & { send: (ad: EasyAdAd) => Promise<unknown> }): Promise<boolean>;
+  /** Chiffres du bot sur 1 à 90 jours (30 par défaut). */
+  stats(params?: { days?: number }): Promise<EasyAdStats | null>;
+  toTelegram(ad: EasyAdAd, chatId?: string | number): TelegramMessage;
+  /** true avec une clé de test (ea_test_…). */
+  readonly isTest: boolean;
 }
 
 export default EasyAd;

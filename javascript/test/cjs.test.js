@@ -9,6 +9,7 @@ test('le paquet se charge aussi avec require() (Telegraf, projets CommonJS)', ()
   assert.equal(typeof EasyAd, 'function');
   assert.equal(EasyAd.EasyAd, EasyAd);
   assert.equal(typeof EasyAd.EasyAdError, 'function');
+  assert.equal(typeof EasyAd.toTelegram, 'function');
   const client = new EasyAd({ apiKey: 'ea_test_x' });
   assert.equal(typeof client.nextAd, 'function');
 });

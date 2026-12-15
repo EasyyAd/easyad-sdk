@@ -18,6 +18,31 @@ export class EasyAdError extends Error {
   }
 }
 
+/**
+ * Message Telegram prêt à envoyer pour une annonce : méthode de l'API Bot (`sendPhoto` avec une image,
+ * `sendMessage` sinon) et ses paramètres. Fonctionne avec n'importe quelle bibliothèque :
+ *   grammY    : await ctx.api.raw[method](payload)
+ *   Telegraf  : await ctx.telegram.callApi(method, payload)
+ *   node-telegram-bot-api : await bot._request(method, { form: payload })
+ *
+ * @param {{text: string, parseMode?: string, replyMarkup?: object, imageUrl?: ?string}} ad
+ * @param {string|number} [chatId]  ajouté au payload s'il est fourni
+ * @returns {{method: 'sendPhoto'|'sendMessage', payload: object}}
+ */
+export function toTelegram(ad, chatId) {
+  if (!ad || typeof ad.text !== 'string') throw new EasyAdError('Annonce invalide : passez l\'objet renvoyé par nextAd().', { code: 'invalid_ad' });
+  const base = {
+    ...(chatId !== undefined && chatId !== null ? { chat_id: chatId } : {}),
+    parse_mode: ad.parseMode || 'HTML',
+    ...(ad.replyMarkup ? { reply_markup: ad.replyMarkup } : {}),
+  };
+  // Une légende de photo est limitée à 1 024 caractères : au-delà, on envoie un message texte.
+  if (ad.imageUrl && ad.text.length <= 1024) {
+    return { method: 'sendPhoto', payload: { ...base, photo: ad.imageUrl, caption: ad.text } };
+  }
+  return { method: 'sendMessage', payload: { ...base, text: ad.text, link_preview_options: { is_disabled: !ad.imageUrl } } };
+}
+
 /** Identifiant d'utilisateur haché : nous n'avons jamais besoin de l'identifiant réel. */
 async function hashUserId(value, salt) {
   const { createHash } = await import('node:crypto');
@@ -91,6 +116,42 @@ export class EasyAd {
     return this.#request('GET', '/health');
   }
 
+  /** true avec une clé de test (ea_test_…) : les annonces sont factices, rien n'est compté ni payé. */
+  get isTest() {
+    return this.apiKey.startsWith('ea_test_');
+  }
+
+  /**
+   * Chiffres du bot sur une période : annonces servies et confirmées, clics, gains réglés, détail par jour.
+   *
+   * @param {{days?: number}} [params]  1 à 90 jours (30 par défaut).
+   * @returns {Promise<null|{periodDays: number, sharePercent: number, served: number, shown: number, unconfirmed: number,
+   *   clicks: number, validClicks: number, earnedUsd: string, pendingSettlement: number,
+   *   daily: Array<{day: string, shown: number, views: number, clicks: number, earnedUsd: string}>}>}
+   */
+  async stats({ days = 30 } = {}) {
+    const d = Math.min(90, Math.max(1, Math.round(Number(days) || 30)));
+    const b = await this.#request('GET', `/stats?days=${d}`);
+    if (!b) return null;
+    return {
+      periodDays: b.period_days,
+      sharePercent: b.share_percent,
+      served: b.served,
+      shown: b.shown,
+      unconfirmed: b.unconfirmed,
+      clicks: b.clicks,
+      validClicks: b.valid_clicks,
+      earnedUsd: b.earned_usd,
+      pendingSettlement: b.pending_settlement,
+      daily: (b.daily || []).map((r) => ({ day: r.day, shown: r.shown, views: r.views, clicks: r.clicks, earnedUsd: r.earned_usd })),
+    };
+  }
+
+  /** Voir la fonction `toTelegram` exportée : message Telegram prêt à envoyer pour une annonce. */
+  toTelegram(ad, chatId) {
+    return toTelegram(ad, chatId);
+  }
+
   /**
    * Raccourci le plus courant : demande une annonce, l'envoie avec votre fonction, confirme.
    * `send` reçoit l'annonce et doit l'envoyer ; s'il lève une erreur, rien n'est confirmé.
@@ -102,6 +163,9 @@ export class EasyAd {
    * @returns {Promise<boolean>} true si une annonce a été envoyée et confirmée.
    */
   async serve({ userId, locale, send }) {
+    if (typeof send !== 'function') {
+      throw new EasyAdError('serve() a besoin de { send } : la fonction qui envoie l\'annonce.', { code: 'missing_send' });
+    }
     const ad = await this.nextAd({ userId, locale });
     if (!ad) return false;
 

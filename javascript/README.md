@@ -1,8 +1,8 @@
 # @easyyad/bot-sdk
 
-Affichez des publicités EasyAd dans votre bot Telegram et touchez **50 %** de ce que l'annonceur paie.
+Affichez des publicités EasyAd dans votre bot Telegram et touchez **70 %** de ce que l'annonceur paie.
 
-> **English** — Show EasyAd ads in your Telegram bot and earn **50%** of what advertisers pay.
+> **English** — Show EasyAd ads in your Telegram bot and earn **70%** of what advertisers pay.
 > `npm install @easyyad/bot-sdk`, create `new EasyAd({ apiKey })`, then call `easyad.serve({ userId, locale, send })`
 > after your bot has answered. Works with ESM (`import`) and CommonJS (`require`), Node 18+. TypeScript types included.
 > Full documentation: https://easyyad.com/docs
@@ -60,14 +60,24 @@ compté, et l'annonceur n'est pas facturé.
 
 ## Avec une image
 
+`toTelegram(ad, chatId)` prépare le bon message Telegram (`sendPhoto` avec l'image, `sendMessage` sinon) :
+
 ```js
-if (ad.imageUrl) {
-  await ctx.replyWithPhoto(ad.imageUrl, { caption: ad.text, parse_mode: 'HTML', reply_markup: ad.replyMarkup });
-} else {
-  await ctx.reply(ad.text, { parse_mode: 'HTML', reply_markup: ad.replyMarkup });
-}
+const { method, payload } = easyad.toTelegram(ad, ctx.chat.id);
+await ctx.api.raw[method](payload);                 // grammY
+// await ctx.telegram.callApi(method, payload);     // Telegraf
 await easyad.markShown(ad.placementId);
 ```
+
+## Vos chiffres
+
+```js
+const s = await easyad.stats({ days: 7 });          // 1 à 90 jours, 30 par défaut
+// { shown: 1240, clicks: 38, earnedUsd: '2.170000', sharePercent: 70, daily: [ … ] }
+```
+
+Pratique pour une commande d'administration de votre bot (`/stats`), sans ouvrir le tableau de bord.
+`easyad.isTest` vaut `true` avec une clé de test (`ea_test_…`).
 
 ## Vérifier l'intégration
 
