@@ -145,6 +145,11 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  test('les liens écrits par l’annonceur s’affichent avec leur texte d’origine', () {
+    final a = EasyAdAd.fromJson({...ad, 'body': 'Allez sur https://go.easyyad.com/r/xyz', 'body_links': [{'text': 'wave.com', 'url': 'https://go.easyyad.com/r/xyz'}]})!;
+    expect(a.body, 'Allez sur wave.com');
+  });
+
   testWidgets('votre propre design avec builder', (tester) async {
     VisibilityDetectorController.instance.updateInterval = Duration.zero;
     final c = client(Calls(), (_) async => json({'ad': ad}));

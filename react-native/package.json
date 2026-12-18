@@ -1,6 +1,6 @@
 {
   "name": "@easyyad/react-native",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Show EasyAd ads in your React Native app and earn your share of what advertisers pay. / Affichez des publicités EasyAd dans votre application React Native.",
   "main": "./src/index.js",
   "module": "./src/index.js",

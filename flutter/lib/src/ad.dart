@@ -42,14 +42,27 @@ class EasyAdAd {
     final click = raw['click_url'];
     if (token is! String || click is! String || !click.startsWith('https://')) return null;
     final image = raw['image_url'];
+    // Liens écrits par l'annonceur : l'API les remplace par des liens suivis ; on réaffiche le texte d'origine
+    String plain(Object? s) {
+      var t = (s ?? '').toString();
+      final links = raw['body_links'];
+      if (links is List) {
+        for (final l in links) {
+          if (l is Map && l['url'] is String && (l['url'] as String).isNotEmpty) {
+            t = t.split(l['url'] as String).join((l['text'] ?? '').toString());
+          }
+        }
+      }
+      return t;
+    }
     final exp = raw['expires_at'] is String ? DateTime.tryParse(raw['expires_at'] as String) : null;
     return EasyAdAd(
       id: raw['id']?.toString(),
       token: token,
       label: (raw['label'] as String?)?.trim().isNotEmpty == true ? raw['label'] as String : 'Ad',
       format: (raw['format'] as String?) ?? 'native',
-      title: (raw['title'] ?? '').toString(),
-      body: (raw['body'] ?? '').toString(),
+      title: plain(raw['title']),
+      body: plain(raw['body']),
       imageUrl: image is String && image.startsWith('https://') ? image : null,
       cta: (raw['cta'] as String?)?.trim().isNotEmpty == true ? raw['cta'] as String : null,
       clickUrl: click,

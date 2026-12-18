@@ -1,7 +1,7 @@
 // Client de l'API revendeur EasyAd pour les applications mobiles : sans dépendance à React Native,
 // donc testable avec Node. Règle d'or : une panne d'EasyAd ne casse jamais l'application (null, jamais d'exception).
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.0.1';
 export const DEFAULT_BASE_URL = 'https://api.easyyad.com/api/v1';
 
 const KEY_RE = /^pk_(test|live)_[A-Za-z0-9]{8,}$/;
@@ -27,6 +27,13 @@ export function normalizeLanguage(locale) {
  * Une annonce telle que l'API la renvoie, avec quelques aides.
  * @typedef {object} EasyAdAd
  */
+/** Liens écrits par l'annonceur : l'API les remplace par des liens suivis ; on réaffiche le texte d'origine (toute l'annonce mène déjà au lien suivi). */
+function plainText(s, links) {
+  let t = String(s ?? '');
+  for (const l of Array.isArray(links) ? links : []) if (l && l.url) t = t.split(l.url).join(l.text || '');
+  return t;
+}
+
 function shapeAd(raw, test) {
   if (!raw || typeof raw !== 'object' || typeof raw.token !== 'string' || typeof raw.click_url !== 'string') return null;
   if (!/^https:\/\//.test(raw.click_url)) return null;
@@ -35,8 +42,8 @@ function shapeAd(raw, test) {
     token: raw.token,
     label: raw.label || 'Ad',
     format: raw.format || 'native',
-    title: String(raw.title ?? ''),
-    body: String(raw.body ?? ''),
+    title: plainText(raw.title, raw.body_links),
+    body: plainText(raw.body, raw.body_links),
     imageUrl: typeof raw.image_url === 'string' && /^https:\/\//.test(raw.image_url) ? raw.image_url : null,
     cta: raw.cta || null,
     clickUrl: raw.click_url,

@@ -39,7 +39,7 @@ test('demande une annonce avec la zone, le sous-identifiant, la langue et un vis
   assert.equal(url.searchParams.get('language'), 'fr-CI');
   assert.equal(url.searchParams.get('country'), 'CI');
   assert.equal(url.searchParams.get('exclude'), 'ad_9');
-  assert.match(url.searchParams.get('user_agent'), /^EasyAdSDK-ReactNative\/1\.0\.0 \(android\)$/);
+  assert.match(url.searchParams.get('user_agent'), /^EasyAdSDK-ReactNative\/1\.0\.1 \(android\)$/);
   assert.match(url.searchParams.get('visitor'), /^v_[0-9a-f]{32}$/);
   assert.equal(init.headers.Authorization, 'Bearer pk_live_abcdefgh123');
 
@@ -115,4 +115,11 @@ test('les composants se chargent sans erreur de syntaxe', () => {
     const r = spawnSync(process.execPath, ['--check', f]);
     assert.equal(r.status, 0, String(r.stderr));
   }
+});
+
+test('les liens écrits par l’annonceur s’affichent avec leur texte d’origine', async () => {
+  const body = 'Inscrivez-vous sur https://go.easyyad.com/r/xyz dès maintenant';
+  const fetch = fakeFetch(() => ({ body: { ad: { ...AD, body, body_links: [{ text: 'wave.com', url: 'https://go.easyyad.com/r/xyz' }] } } }));
+  const ad = await new EasyAdClient({ publicKey: 'pk_live_abcdefgh123', fetch }).fetchAd({ zone: 'feed' });
+  assert.equal(ad.body, 'Inscrivez-vous sur wave.com dès maintenant');
 });
