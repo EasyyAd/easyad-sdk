@@ -1,0 +1,57 @@
+# Publication des SDK mobiles : poussez une étiquette mobile-v1.0.0 et les deux paquets partent en ligne.
+#   git tag mobile-v1.0.0 && git push origin mobile-v1.0.0
+# Une version déjà publiée est simplement sautée.
+#
+# À faire une seule fois :
+#  - npm : le secret NPM_TOKEN doit pouvoir publier dans l'organisation @easyyad (jeton « granular » avec
+#          « Read and write » sur les paquets de l'organisation, pas seulement @easyyad/bot-sdk).
+#  - pub.dev : la toute première version se publie à la main (« flutter pub publish » dans flutter/).
+#          Ensuite, sur pub.dev → easyyad_ads → Admin → Automated publishing : activez GitHub Actions,
+#          dépôt EasyyAd/easyad-sdk, motif d'étiquette « mobile-v{{version}} ».
+name: Publication (SDK mobiles)
+on:
+  push:
+    tags: ["mobile-v*"]
+
+jobs:
+  react-native:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: react-native } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, registry-url: "https://registry.npmjs.org" }
+      - run: npm test
+      - name: Publish if this version is not already on npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          EN_LIGNE=$(npm view "@easyyad/react-native@$VERSION" version 2>/dev/null || true)
+          if [ "$EN_LIGNE" = "$VERSION" ]; then
+            echo "@easyyad/react-native $VERSION is already on npm: nothing to do."
+          else
+            npm publish --access public
+          fi
+
+  flutter:
+    runs-on: ubuntu-latest
+    environment: pub.dev
+    permissions:
+      id-token: write   # publication automatique pub.dev : aucun jeton à stocker
+      contents: read
+    defaults: { run: { working-directory: flutter } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - run: flutter pub get
+      - run: flutter test
+      - name: Publish if this version is not already on pub.dev
+        run: |
+          VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}')
+          if curl -sf "https://pub.dev/api/packages/easyyad_ads/versions/$VERSION" > /dev/null; then
+            echo "easyyad_ads $VERSION is already on pub.dev: nothing to do."
+          else
+            flutter pub publish --force
+          fi

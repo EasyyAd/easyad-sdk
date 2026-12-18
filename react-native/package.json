@@ -1,0 +1,27 @@
+{
+  "name": "@easyyad/react-native",
+  "version": "1.0.0",
+  "description": "Show EasyAd ads in your React Native app and earn your share of what advertisers pay. / Affichez des publicités EasyAd dans votre application React Native.",
+  "main": "./src/index.js",
+  "module": "./src/index.js",
+  "react-native": "./src/index.js",
+  "types": "./index.d.ts",
+  "type": "module",
+  "files": ["src", "index.d.ts", "README.md", "LICENSE"],
+  "sideEffects": false,
+  "scripts": {
+    "test": "node --test",
+    "prepublishOnly": "npm test"
+  },
+  "peerDependencies": {
+    "react": ">=17",
+    "react-native": ">=0.70"
+  },
+  "keywords": ["react-native", "expo", "ads", "advertising", "monetization", "native-ads", "easyad", "africa"],
+  "homepage": "https://easyyad.com/docs/mobile",
+  "repository": { "type": "git", "url": "git+https://github.com/EasyyAd/easyad-sdk.git", "directory": "react-native" },
+  "bugs": { "email": "support@easyyad.com" },
+  "author": "EasyAd <support@easyyad.com> (https://easyyad.com)",
+  "license": "MIT",
+  "publishConfig": { "access": "public" }
+}

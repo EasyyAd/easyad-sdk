@@ -1,0 +1,216 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'ad.dart';
+
+/// Version du SDK (envoyée dans l'agent utilisateur).
+const String easyAdSdkVersion = '1.0.0';
+
+final RegExp _keyRe = RegExp(r'^pk_(test|live)_[A-Za-z0-9]{8,}$');
+final RegExp _subRe = RegExp(r'^[A-Za-z0-9._:@-]{1,64}$');
+
+/// Stockage de l'identifiant anonyme d'installation. Par défaut : SharedPreferences.
+abstract class EasyAdStorage {
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+}
+
+class _PrefsStorage implements EasyAdStorage {
+  @override
+  Future<String?> read(String key) async => (await SharedPreferences.getInstance()).getString(key);
+  @override
+  Future<void> write(String key, String value) async => (await SharedPreferences.getInstance()).setString(key, value);
+}
+
+/// Stockage en mémoire (tests, ou si vous ne voulez rien écrire sur l'appareil).
+class MemoryEasyAdStorage implements EasyAdStorage {
+  final Map<String, String> _m = {};
+  @override
+  Future<String?> read(String key) async => _m[key];
+  @override
+  Future<void> write(String key, String value) async => _m[key] = value;
+}
+
+/// Erreur de l'API EasyAd (seulement visible avec `throwErrors: true` ou `onError`).
+class EasyAdException implements Exception {
+  EasyAdException(this.message, {this.status, this.code});
+  final String message;
+  final int? status;
+  final String? code;
+  @override
+  String toString() => 'EasyAdException($status${code != null ? ', $code' : ''}): $message';
+}
+
+/// Normalise une langue (« fr_ci » → « fr-CI »).
+String? normalizeLanguage(String? locale) {
+  if (locale == null || locale.isEmpty) return null;
+  final m = RegExp(r'^([a-zA-Z]{2,3})(?:[-_]([a-zA-Z]{2}))?').firstMatch(locale);
+  if (m == null) return null;
+  final lang = m.group(1)!.toLowerCase();
+  return m.group(2) != null ? '$lang-${m.group(2)!.toUpperCase()}' : lang;
+}
+
+/// Client de l'API revendeur EasyAd. Règle d'or : une panne d'EasyAd ne casse jamais votre application
+/// (les méthodes renvoient null ou false, jamais d'exception, sauf avec `throwErrors: true`).
+class EasyAdClient {
+  EasyAdClient({
+    required this.publicKey,
+    String subId = 'app',
+    String baseUrl = 'https://api.easyyad.com/api/v1',
+    this.timeout = const Duration(seconds: 8),
+    EasyAdStorage? storage,
+    http.Client? httpClient,
+    this.platform = 'flutter',
+    this.onError,
+    this.throwErrors = false,
+  })  : subId = subId,
+        baseUrl = baseUrl.replaceAll(RegExp(r'/+$'), ''),
+        _storage = storage ?? _PrefsStorage(),
+        _http = httpClient ?? http.Client() {
+    if (!_keyRe.hasMatch(publicKey)) {
+      throw ArgumentError('EasyAd : clé publique invalide. Utilisez votre clé pk_live_… (ou pk_test_… pour essayer), jamais une clé sk_….');
+    }
+    if (!_subRe.hasMatch(subId)) {
+      throw ArgumentError('EasyAd : subId invalide (1 à 64 caractères : lettres, chiffres, . _ : @ -).');
+    }
+  }
+
+  /// Clé publique de votre plateforme (pk_live_… ou pk_test_…). Jamais la clé secrète dans une application.
+  final String publicKey;
+
+  /// Votre identifiant pour cette application ou cet utilisateur.
+  final String subId;
+  final String baseUrl;
+  final Duration timeout;
+  final String platform;
+  final void Function(Object error)? onError;
+  final bool throwErrors;
+  final EasyAdStorage _storage;
+  final http.Client _http;
+
+  String? _visitor;
+  DateTime _pausedUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  final Set<String> _viewed = {};
+
+  bool get isTest => publicKey.startsWith('pk_test_');
+
+  /// Identifiant anonyme de l'installation (aléatoire, jamais lié à l'utilisateur).
+  Future<String> visitorId() async {
+    if (_visitor != null) return _visitor!;
+    String? id;
+    try {
+      id = await _storage.read('easyad.visitor');
+    } catch (_) {}
+    if (id == null || !RegExp(r'^v_[0-9a-f]{32}$').hasMatch(id)) {
+      final r = Random.secure();
+      id = 'v_${List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
+      try {
+        await _storage.write('easyad.visitor', id);
+      } catch (_) {}
+    }
+    return _visitor = id;
+  }
+
+  Future<Map<String, dynamic>> _call(String method, String path, {Map<String, String?>? query, Map<String, dynamic>? body}) async {
+    final q = <String, String>{};
+    query?.forEach((k, v) {
+      if (v != null && v.isNotEmpty) q[k] = v;
+    });
+    final uri = Uri.parse('$baseUrl$path').replace(queryParameters: q.isEmpty ? null : q);
+    final headers = {'Authorization': 'Bearer $publicKey', 'Accept': 'application/json'};
+    final http.Response res;
+    if (method == 'POST') {
+      headers['Content-Type'] = 'application/json';
+      res = await _http.post(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(timeout);
+    } else {
+      res = await _http.get(uri, headers: headers).timeout(timeout);
+    }
+    Map<String, dynamic> data = {};
+    try {
+      final d = jsonDecode(res.body);
+      if (d is Map<String, dynamic>) data = d;
+    } catch (_) {}
+    if (res.statusCode == 429) {
+      final wait = int.tryParse(res.headers['retry-after'] ?? '') ?? 60;
+      _pausedUntil = DateTime.now().add(Duration(seconds: wait));
+    }
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw EasyAdException((data['message'] as String?) ?? 'HTTP ${res.statusCode}', status: res.statusCode, code: data['error'] as String?);
+    }
+    return data;
+  }
+
+  T? _fail<T>(Object e) {
+    onError?.call(e);
+    if (throwErrors) throw e;
+    return null;
+  }
+
+  /// Demande une annonce pour un emplacement ([zone], créé dans partners.easyyad.com).
+  /// Renvoie null quand il n'y en a pas, ou en cas de problème.
+  Future<EasyAdAd?> fetchAd({required String zone, String? language, String? country, List<String> exclude = const [], String? subId}) async {
+    try {
+      if (zone.isEmpty) throw ArgumentError('EasyAd : zone manquante.');
+      if (DateTime.now().isBefore(_pausedUntil)) return null;
+      final data = await _call('GET', '/reseller/ads', query: {
+        'zone': zone,
+        'sub_id': subId ?? this.subId,
+        'visitor': await visitorId(),
+        'language': normalizeLanguage(language),
+        'country': country != null && RegExp(r'^[A-Za-z]{2}$').hasMatch(country) ? country.toUpperCase() : null,
+        'exclude': exclude.where((e) => e.isNotEmpty).take(20).join(','),
+        'user_agent': 'EasyAdSDK-Flutter/$easyAdSdkVersion ($platform)',
+      });
+      return EasyAdAd.fromJson(data['ad'], test: data['test'] == true);
+    } catch (e) {
+      return _fail<EasyAdAd>(e);
+    }
+  }
+
+  /// L'annonce a été vue (au moins la moitié à l'écran pendant une seconde) : la vue compte, une seule fois.
+  /// [EasyAdView] s'en charge ; appelez-la vous-même seulement avec votre propre affichage.
+  Future<bool> markViewed(EasyAdAd ad) async {
+    if (_viewed.contains(ad.token)) return false;
+    _viewed.add(ad.token);
+    try {
+      final data = await _call('POST', '/reseller/views', body: {'token': ad.token});
+      return data['counted'] == true;
+    } catch (e) {
+      _viewed.remove(ad.token);
+      return _fail<bool>(e) ?? false;
+    }
+  }
+
+  void close() => _http.close();
+}
+
+/// Point d'entrée global : `EasyAd.init(publicKey: …)` une fois au démarrage, puis des [EasyAdView].
+class EasyAd {
+  EasyAd._();
+  static EasyAdClient? _client;
+
+  static EasyAdClient init({required String publicKey, String subId = 'app', String? baseUrl, void Function(Object)? onError, EasyAdStorage? storage, String? platform}) {
+    _client = EasyAdClient(
+      publicKey: publicKey,
+      subId: subId,
+      baseUrl: baseUrl ?? 'https://api.easyyad.com/api/v1',
+      onError: onError,
+      storage: storage,
+      platform: platform ?? 'flutter',
+    );
+    return _client!;
+  }
+
+  /// Le client créé par [init] (ou un client de votre choix, par exemple dans les tests).
+  static EasyAdClient get client {
+    final c = _client;
+    if (c == null) throw StateError('EasyAd : appelez EasyAd.init(publicKey: "pk_live_…") au démarrage de l\'application.');
+    return c;
+  }
+
+  static set client(EasyAdClient c) => _client = c;
+}

@@ -24,3 +24,16 @@ Suivez l'exécution dans l'onglet **Actions** du dépôt.
 
 Les jetons vivent dans les secrets GitHub, jamais dans le code. `publish.sh` reste une solution
 de repli manuelle depuis un serveur.
+
+## SDK mobiles (Flutter et React Native)
+
+Ils ont leur propre numéro de version (`flutter/pubspec.yaml`, `react-native/package.json`) et leur propre
+étiquette :
+
+```bash
+git tag mobile-v1.0.0
+git push origin mobile-v1.0.0
+```
+
+Le workflow « Publication (SDK mobiles) » teste puis publie `@easyyad/react-native` sur npm et `easyyad_ads` sur
+pub.dev. Préparatifs (une seule fois) : voir l'en-tête de `.github/workflows/publish-mobile.yml`.

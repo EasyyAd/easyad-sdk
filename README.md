@@ -1,4 +1,4 @@
-# SDK EasyAd — publicités pour bots Telegram
+# SDK EasyAd — publicités pour bots Telegram et applications mobiles
 
 Affichez des publicités [EasyAd](https://easyyad.com) dans votre bot Telegram et touchez **70 %**
 de ce que l'annonceur paie. Deux appels suffisent, et une panne de notre côté ne casse jamais
@@ -16,8 +16,14 @@ votre bot.
 |---|---|---|
 | [`javascript/`](javascript/) | [`@easyyad/bot-sdk`](https://www.npmjs.com/package/@easyyad/bot-sdk) | Node 18+, grammY, Telegraf, telegram-bot-api |
 | [`python/`](python/) | [`easyyad`](https://pypi.org/project/easyyad/) | Python 3.9+, pyTelegramBotAPI, aiogram, python-telegram-bot |
+| [`flutter/`](flutter/) | [`easyyad_ads`](https://pub.dev/packages/easyyad_ads) | Applications Flutter (Android, iOS) |
+| [`react-native/`](react-native/) | [`@easyyad/react-native`](https://www.npmjs.com/package/@easyyad/react-native) | Applications React Native et Expo |
 
-Les deux exposent la même chose : `nextAd` / `next_ad`, `markShown` / `mark_shown`, `serve`, `health`,
+**Applications mobiles** : les SDK Flutter et React Native affichent des annonces natives dans votre application,
+avec la clé publique de votre plateforme revendeur ([partners.easyyad.com](https://partners.easyyad.com)).
+Voir [`flutter/`](flutter/) et [`react-native/`](react-native/).
+
+Les deux SDK pour bots exposent la même chose : `nextAd` / `next_ad`, `markShown` / `mark_shown`, `serve`, `health`,
 et depuis la 1.1 : `stats`, `toTelegram` / `to_telegram` et `isTest` / `is_test`.
 
 ## Démarrer en trois lignes
