@@ -18,8 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: react-native } }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 20, registry-url: "https://registry.npmjs.org" }
       - run: npm test
       - name: Publish if this version is not already on npm
@@ -36,13 +36,14 @@ jobs:
 
   flutter:
     runs-on: ubuntu-latest
+    timeout-minutes: 15          # ne jamais rester bloqué à attendre une connexion
     environment: pub.dev
     permissions:
       id-token: write   # publication automatique pub.dev : aucun jeton à stocker
       contents: read
     defaults: { run: { working-directory: flutter } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: subosito/flutter-action@v2
         with: { channel: stable }
       - run: flutter pub get
@@ -50,8 +51,11 @@ jobs:
       - name: Publish if this version is not already on pub.dev
         run: |
           VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}')
-          if curl -sf "https://pub.dev/api/packages/easyyad_ads/versions/$VERSION" > /dev/null; then
+          if ! curl -sf "https://pub.dev/api/packages/easyyad_ads" > /dev/null; then
+            # La toute première version se publie à la main (pub.dev l'exige), puis on active la publication automatique.
+            echo "::warning::easyyad_ads n'existe pas encore sur pub.dev : publiez la première version à la main (flutter pub publish dans flutter/)."
+          elif curl -sf "https://pub.dev/api/packages/easyyad_ads/versions/$VERSION" > /dev/null; then
             echo "easyyad_ads $VERSION is already on pub.dev: nothing to do."
           else
-            flutter pub publish --force
+            flutter pub publish --force < /dev/null
           fi

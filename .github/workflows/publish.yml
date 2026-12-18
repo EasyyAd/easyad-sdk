@@ -18,8 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: javascript } }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 20, registry-url: "https://registry.npmjs.org" }
       - run: npm test
       - name: Publish if this version is not already on npm
@@ -42,8 +42,8 @@ jobs:
       contents: read
     defaults: { run: { working-directory: python } }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: { python-version: "3.12" }
       - run: python -m unittest discover -s tests
       - run: pip install --quiet --upgrade build && python -m build
