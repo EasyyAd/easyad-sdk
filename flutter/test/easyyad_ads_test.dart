@@ -63,7 +63,7 @@ void main() {
     expect(q['language'], 'fr-CI');
     expect(q['country'], 'CI');
     expect(q['exclude'], 'ad_9');
-    expect(q['user_agent'], 'EasyAdSDK-Flutter/1.0.0 (android)');
+    expect(q['user_agent'], 'EasyAdSDK-Flutter/1.1.0 (android)');
     expect(q['visitor'], matches(RegExp(r'^v_[0-9a-f]{32}$')));
     expect(calls.list.first.headers['Authorization'], 'Bearer pk_live_abcdefgh123');
     await c.fetchAd(zone: 'feed');

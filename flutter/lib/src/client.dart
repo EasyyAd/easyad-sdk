@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'ad.dart';
 
 /// Version du SDK (envoyée dans l'agent utilisateur).
-const String easyAdSdkVersion = '1.0.0';
+const String easyAdSdkVersion = '1.1.0';
 
 final RegExp _keyRe = RegExp(r'^pk_(test|live)_[A-Za-z0-9]{8,}$');
 final RegExp _subRe = RegExp(r'^[A-Za-z0-9._:@-]{1,64}$');
@@ -69,7 +69,7 @@ class EasyAdClient {
     this.throwErrors = false,
   })  : subId = subId,
         baseUrl = baseUrl.replaceAll(RegExp(r'/+$'), ''),
-        _storage = storage ?? _PrefsStorage(),
+        storage = storage ?? _PrefsStorage(),
         _http = httpClient ?? http.Client() {
     if (!_keyRe.hasMatch(publicKey)) {
       throw ArgumentError('EasyAd : clé publique invalide. Utilisez votre clé pk_live_… (ou pk_test_… pour essayer), jamais une clé sk_….');
@@ -89,7 +89,12 @@ class EasyAdClient {
   final String platform;
   final void Function(Object error)? onError;
   final bool throwErrors;
-  final EasyAdStorage _storage;
+
+  /// Où sont gardés l'identifiant d'installation et l'état des publicités d'ouverture.
+  final EasyAdStorage storage;
+
+  /// Vrai entre un clic sur une annonce et le retour dans l'application (pas de publicité d'ouverture à ce moment-là).
+  bool leftForAd = false;
   final http.Client _http;
 
   String? _visitor;
@@ -103,13 +108,13 @@ class EasyAdClient {
     if (_visitor != null) return _visitor!;
     String? id;
     try {
-      id = await _storage.read('easyad.visitor');
+      id = await storage.read('easyad.visitor');
     } catch (_) {}
     if (id == null || !RegExp(r'^v_[0-9a-f]{32}$').hasMatch(id)) {
       final r = Random.secure();
       id = 'v_${List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
       try {
-        await _storage.write('easyad.visitor', id);
+        await storage.write('easyad.visitor', id);
       } catch (_) {}
     }
     return _visitor = id;
@@ -152,7 +157,7 @@ class EasyAdClient {
 
   /// Demande une annonce pour un emplacement ([zone], créé dans partners.easyyad.com).
   /// Renvoie null quand il n'y en a pas, ou en cas de problème.
-  Future<EasyAdAd?> fetchAd({required String zone, String? language, String? country, List<String> exclude = const [], String? subId}) async {
+  Future<EasyAdAd?> fetchAd({required String zone, String? language, String? country, List<String> exclude = const [], String? subId, EasyAdMedia media = EasyAdMedia.any, List<String> sizes = const []}) async {
     try {
       if (zone.isEmpty) throw ArgumentError('EasyAd : zone manquante.');
       if (DateTime.now().isBefore(_pausedUntil)) return null;
@@ -163,6 +168,9 @@ class EasyAdClient {
         'language': normalizeLanguage(language),
         'country': country != null && RegExp(r'^[A-Za-z]{2}$').hasMatch(country) ? country.toUpperCase() : null,
         'exclude': exclude.where((e) => e.isNotEmpty).take(20).join(','),
+        'media': media.value,
+        // Tailles de bannière acceptées, par préférence (« 320x50 »)
+        'sizes': sizes.where((s) => RegExp(r'^\d{2,4}x\d{2,4}$').hasMatch(s)).take(10).join(','),
         'user_agent': 'EasyAdSDK-Flutter/$easyAdSdkVersion ($platform)',
       });
       return EasyAdAd.fromJson(data['ad'], test: data['test'] == true);

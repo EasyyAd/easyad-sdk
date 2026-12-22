@@ -1,7 +1,13 @@
 // Client de l'API revendeur EasyAd pour les applications mobiles : sans dépendance à React Native,
 // donc testable avec Node. Règle d'or : une panne d'EasyAd ne casse jamais l'application (null, jamais d'exception).
 
-export const VERSION = '1.0.1';
+export const VERSION = '1.1.0';
+
+/** Médias acceptés par un emplacement : au choix d'EasyAd, une image, une vidéo, ou tout sauf la vidéo. */
+export const MEDIA = ['any', 'image', 'video', 'no_video'];
+
+const https = (u) => (typeof u === 'string' && /^https:\/\//.test(u) ? u : null);
+const seconds = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
 export const DEFAULT_BASE_URL = 'https://api.easyyad.com/api/v1';
 
 const KEY_RE = /^pk_(test|live)_[A-Za-z0-9]{8,}$/;
@@ -44,7 +50,13 @@ function shapeAd(raw, test) {
     format: raw.format || 'native',
     title: plainText(raw.title, raw.body_links),
     body: plainText(raw.body, raw.body_links),
-    imageUrl: typeof raw.image_url === 'string' && /^https:\/\//.test(raw.image_url) ? raw.image_url : null,
+    imageUrl: https(raw.image_url),
+    // Vidéo de l'annonceur (ou GIF), avec l'extrait à jouer quand il en a choisi un
+    video: raw.video && https(raw.video.url)
+      ? { url: raw.video.url, gif: Boolean(raw.video.gif), start: seconds(raw.video.start), end: seconds(raw.video.end) } : null,
+    // Visuel fait par l'annonceur à une taille exacte (option « sizes ») : à montrer tel quel
+    creative: raw.creative && https(raw.creative.url) && raw.creative.w > 0 && raw.creative.h > 0
+      ? { url: raw.creative.url, width: raw.creative.w, height: raw.creative.h } : null,
     cta: raw.cta || null,
     clickUrl: raw.click_url,
     expiresAt: raw.expires_at ? Date.parse(raw.expires_at) : Date.now() + 30 * 60e3,
@@ -83,6 +95,8 @@ export class EasyAdClient {
     this._visitor = null;
     this._pausedUntil = 0;
     this._viewed = new Set();
+    /** Vrai entre un clic sur une annonce et le retour dans l'application (pas de publicité d'ouverture à ce moment-là). */
+    this.leftForAd = false;
   }
 
   /** Identifiant anonyme de l'installation (gardé dans storage s'il est fourni). */
@@ -146,6 +160,8 @@ export class EasyAdClient {
    * @param {string} [o.language]     langue de l'appareil (fr, en-GB…)
    * @param {string} [o.country]      pays (code à 2 lettres), si vous le connaissez
    * @param {string[]} [o.exclude]    annonces déjà à l'écran, pour éviter les doublons
+   * @param {string} [o.media]        « any » (par défaut), « image », « video » ou « no_video »
+   * @param {string[]} [o.sizes]      tailles de bannière acceptées, par préférence (['320x50'])
    * @param {string} [o.subId]        remplace le subId du client pour cet appel
    */
   async fetchAd(o = {}) {
@@ -160,6 +176,8 @@ export class EasyAdClient {
           language: normalizeLanguage(o.language),
           country: o.country && /^[A-Za-z]{2}$/.test(o.country) ? o.country.toUpperCase() : undefined,
           exclude: Array.isArray(o.exclude) && o.exclude.length ? o.exclude.filter(Boolean).slice(0, 20).join(',') : undefined,
+          media: MEDIA.includes(o.media) ? o.media : 'any',
+          sizes: Array.isArray(o.sizes) && o.sizes.length ? o.sizes.filter((x) => /^\d{2,4}x\d{2,4}$/.test(x)).slice(0, 10).join(',') : undefined,
           user_agent: `EasyAdSDK-ReactNative/${VERSION} (${this.platform})`,
         },
       });

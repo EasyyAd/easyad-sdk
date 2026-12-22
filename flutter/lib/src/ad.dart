@@ -1,3 +1,42 @@
+/// Contenu demandé pour un emplacement : au choix d'EasyAd, une image, une vidéo, ou tout sauf la vidéo.
+enum EasyAdMedia {
+  any('any'),
+  image('image'),
+  video('video'),
+  noVideo('no_video');
+
+  const EasyAdMedia(this.value);
+  final String value;
+}
+
+/// Vidéo (ou GIF) d'une annonce, avec l'extrait choisi par l'annonceur.
+class EasyAdVideo {
+  const EasyAdVideo({required this.url, required this.gif, this.start, this.end});
+  final String url;
+  final bool gif;
+  final Duration? start, end;
+
+  static EasyAdVideo? fromJson(Object? raw) {
+    if (raw is! Map || raw['url'] is! String || !(raw['url'] as String).startsWith('https://')) return null;
+    Duration? at(Object? v) => v is num && v >= 0 ? Duration(milliseconds: (v * 1000).round()) : null;
+    return EasyAdVideo(url: raw['url'] as String, gif: raw['gif'] == true, start: at(raw['start']), end: at(raw['end']));
+  }
+}
+
+/// Visuel fait par l'annonceur à une taille exacte (option `sizes`) : à montrer tel quel.
+class EasyAdCreative {
+  const EasyAdCreative({required this.url, required this.width, required this.height});
+  final String url;
+  final double width, height;
+
+  static EasyAdCreative? fromJson(Object? raw) {
+    if (raw is! Map || raw['url'] is! String || !(raw['url'] as String).startsWith('https://')) return null;
+    final w = raw['w'], h = raw['h'];
+    if (w is! num || h is! num || w <= 0 || h <= 0) return null;
+    return EasyAdCreative(url: raw['url'] as String, width: w.toDouble(), height: h.toDouble());
+  }
+}
+
 /// Une annonce EasyAd, prête à afficher avec votre propre design.
 class EasyAdAd {
   const EasyAdAd({
@@ -12,6 +51,8 @@ class EasyAdAd {
     required this.clickUrl,
     required this.expiresAt,
     required this.isTest,
+    this.video,
+    this.creative,
   });
 
   final String? id;
@@ -25,6 +66,8 @@ class EasyAdAd {
   final String title;
   final String body;
   final String? imageUrl;
+  final EasyAdVideo? video;
+  final EasyAdCreative? creative;
   final String? cta;
 
   /// Page de l'annonceur (lien suivi EasyAd) : à ouvrir au toucher.
@@ -67,6 +110,8 @@ class EasyAdAd {
       cta: (raw['cta'] as String?)?.trim().isNotEmpty == true ? raw['cta'] as String : null,
       clickUrl: click,
       expiresAt: exp ?? DateTime.now().add(const Duration(minutes: 30)),
+      video: EasyAdVideo.fromJson(raw['video']),
+      creative: EasyAdCreative.fromJson(raw['creative']),
       isTest: test || token.startsWith('test_'),
     );
   }

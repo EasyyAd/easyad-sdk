@@ -10,6 +10,7 @@ import 'package:visibility_detector/visibility_detector.dart';
 
 import 'ad.dart';
 import 'client.dart';
+import 'video.dart';
 import 'visibility.dart';
 
 /// Couleurs et arrondis de l'emplacement. Par défaut, ceux du thème de votre application.
@@ -30,6 +31,25 @@ class EasyAdSlot {
 
 enum EasyAdVariant { native, banner }
 
+/// Ouvre la page de l'annonceur, et le retient : le retour dans l'application ne déclenche pas de publicité d'ouverture.
+void openEasyAd(EasyAdClient client, EasyAdAd ad) {
+  client.leftForAd = true;
+  launchUrl(Uri.parse(ad.clickUrl), mode: LaunchMode.externalApplication).then((ok) {
+    if (!ok) client.leftForAd = false;
+  }, onError: (_) {
+    client.leftForAd = false;
+  });
+}
+
+/// Langue de l'écran, sinon celle de l'appareil.
+String? easyAdLanguage(BuildContext? context) {
+  try {
+    return (context == null ? null : Localizations.maybeLocaleOf(context)?.toLanguageTag()) ?? PlatformDispatcher.instance.locale.toLanguageTag();
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Emplacement publicitaire : charge une annonce, la rafraîchit, compte la vue (la moitié à l'écran pendant une
 /// seconde) et ouvre la page de l'annonceur au toucher. Sans annonce, rien n'est affiché (sauf [placeholder]).
 class EasyAdView extends StatefulWidget {
@@ -37,6 +57,8 @@ class EasyAdView extends StatefulWidget {
     super.key,
     required this.zone,
     this.variant = EasyAdVariant.native,
+    this.media,
+    this.sizes = const [],
     this.style = const EasyAdStyle(),
     this.refresh = const Duration(seconds: 60),
     this.language,
@@ -52,6 +74,13 @@ class EasyAdView extends StatefulWidget {
   /// Clé de l'emplacement, créée dans partners.easyyad.com (plateforme → emplacements).
   final String zone;
   final EasyAdVariant variant;
+
+  /// Image, vidéo, ou au choix. Par défaut : au choix en natif, sans vidéo en bandeau.
+  final EasyAdMedia? media;
+
+  /// Tailles de bannière acceptées, par préférence (`['320x50']`) : si l'annonceur a préparé un visuel à l'une
+  /// d'elles, il est montré tel quel.
+  final List<String> sizes;
   final EasyAdStyle style;
 
   /// Intervalle entre deux annonces (30 secondes au moins).
@@ -103,7 +132,8 @@ class _EasyAdViewState extends State<EasyAdView> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _active = state == AppLifecycleState.resumed;
+    final active = state == AppLifecycleState.resumed;
+    if (active != _active) setState(() => _active = active);
   }
 
   @override
@@ -114,17 +144,10 @@ class _EasyAdViewState extends State<EasyAdView> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  String? _language() {
-    if (widget.language != null) return widget.language;
-    try {
-      return Localizations.maybeLocaleOf(context)?.toLanguageTag() ?? PlatformDispatcher.instance.locale.toLanguageTag();
-    } catch (_) {
-      return null;
-    }
-  }
-
   Future<void> _load() async {
-    final ad = await _client.fetchAd(zone: widget.zone, language: _language(), country: widget.country);
+    // Votre propre design ne montre une vidéo que si vous la demandez : l'annonceur ne paie pas un clip jamais affiché
+    final media = widget.media ?? (widget.variant == EasyAdVariant.banner || widget.builder != null ? EasyAdMedia.noVideo : EasyAdMedia.any);
+    final ad = await _client.fetchAd(zone: widget.zone, language: widget.language ?? easyAdLanguage(context), country: widget.country, media: media, sizes: widget.sizes);
     if (!mounted) return;
     setState(() {
       _ad = ad;
@@ -152,14 +175,14 @@ class _EasyAdViewState extends State<EasyAdView> with WidgetsBindingObserver {
     final ad = _ad;
     if (ad == null) return;
     widget.onTap?.call(ad);
-    launchUrl(Uri.parse(ad.clickUrl), mode: LaunchMode.externalApplication).catchError((_) => false);
+    openEasyAd(_client, ad);
   }
 
   @override
   Widget build(BuildContext context) {
     final ad = _ad;
     if (ad == null) return _empty ? (widget.placeholder ?? const SizedBox.shrink()) : const SizedBox.shrink();
-    final child = widget.builder != null ? widget.builder!(context, EasyAdSlot(ad, _open)) : _DefaultAd(ad: ad, variant: widget.variant, style: widget.style, onTap: _open);
+    final child = widget.builder != null ? widget.builder!(context, EasyAdSlot(ad, _open)) : _DefaultAd(ad: ad, variant: widget.variant, style: widget.style, onTap: _open, active: _active);
     return VisibilityDetector(
       key: _detectorKey,
       onVisibilityChanged: (info) {
@@ -172,7 +195,8 @@ class _EasyAdViewState extends State<EasyAdView> with WidgetsBindingObserver {
 }
 
 class _DefaultAd extends StatelessWidget {
-  const _DefaultAd({required this.ad, required this.variant, required this.style, required this.onTap});
+  const _DefaultAd({required this.ad, required this.variant, required this.style, required this.onTap, required this.active});
+  final bool active;
   final EasyAdAd ad;
   final EasyAdVariant variant;
   final EasyAdStyle style;
@@ -200,6 +224,20 @@ class _DefaultAd extends StatelessWidget {
             ),
           );
 
+    final creative = ad.creative;
+    if (creative != null) {
+      return GestureDetector(
+        onTap: onTap,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: creative.width),
+            child: AspectRatio(aspectRatio: creative.width / creative.height, child: Image.network(creative.url, fit: BoxFit.contain, errorBuilder: (_, __, ___) => ColoredBox(color: border))),
+          ),
+          label,
+        ]),
+      );
+    }
+
     Widget body;
     if (variant == EasyAdVariant.banner) {
       body = Padding(
@@ -220,8 +258,7 @@ class _DefaultAd extends StatelessWidget {
       );
     } else {
       body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        if (ad.imageUrl != null)
-          AspectRatio(aspectRatio: 1.91, child: Image.network(ad.imageUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => ColoredBox(color: border))),
+        if (ad.imageUrl != null || ad.video != null) AspectRatio(aspectRatio: 1.91, child: _InlineMedia(key: ValueKey(ad.token), ad: ad, active: active, empty: border)),
         Padding(
           padding: const EdgeInsets.all(12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -243,6 +280,46 @@ class _DefaultAd extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(onTap: onTap, child: body),
     );
+  }
+}
+
+/// Image ou vidéo dans la page. La vidéo démarre sans le son et laisse la place à l'image si elle ne se lit pas.
+class _InlineMedia extends StatefulWidget {
+  const _InlineMedia({super.key, required this.ad, required this.active, required this.empty});
+  final EasyAdAd ad;
+  final bool active;
+  final Color empty;
+
+  @override
+  State<_InlineMedia> createState() => _InlineMediaState();
+}
+
+class _InlineMediaState extends State<_InlineMedia> {
+  bool _muted = true, _failed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final v = widget.ad.video;
+    if (v != null && !v.gif && !_failed) {
+      return Stack(fit: StackFit.expand, children: [
+        EasyAdVideoPlayer.create(
+          context,
+          EasyAdVideoRequest(url: v.url, start: v.start, end: v.end, muted: _muted, paused: !widget.active, fit: BoxFit.cover, onError: () => setState(() => _failed = true)),
+        ),
+        PositionedDirectional(
+          end: 4,
+          bottom: 4,
+          child: IconButton(
+            key: const Key('easyad-sound'),
+            onPressed: () => setState(() => _muted = !_muted),
+            style: IconButton.styleFrom(backgroundColor: const Color(0x990B1220), foregroundColor: Colors.white),
+            icon: Icon(_muted ? Icons.volume_off : Icons.volume_up, size: 18, semanticLabel: _muted ? 'Activer le son' : 'Couper le son'),
+          ),
+        ),
+      ]);
+    }
+    final url = v?.gif == true ? v!.url : widget.ad.imageUrl;
+    return url == null ? ColoredBox(color: widget.empty) : Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => ColoredBox(color: widget.empty));
   }
 }
 

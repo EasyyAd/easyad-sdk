@@ -6,6 +6,7 @@ design. Une panne de notre côté ne casse jamais votre application.
 
 > **English** — Show EasyAd ads in your React Native or Expo app and earn your share of what advertisers pay.
 > Native ads that follow your colours or your own design; an outage on our side never breaks your app.
+> Native, banner, video, full-screen (interstitial) and app-open formats.
 > Get your keys and zones on [partners.easyyad.com](https://partners.easyyad.com), then use `<EasyAdProvider>` and `<EasyAdView>`.
 
 ## Avant de commencer
@@ -24,7 +25,9 @@ npm install @easyyad/react-native
 npm install @react-native-async-storage/async-storage
 ```
 
-Aucun module natif : fonctionne avec Expo (Expo Go compris) et React Native 0.70 ou plus récent.
+Pour les annonces vidéo, ajoutez **un** lecteur : `npx expo install expo-video` ou `npm install react-native-video`.
+
+Aucun module natif dans ce paquet : fonctionne avec Expo (Expo Go compris) et React Native 0.70 ou plus récent.
 
 ## Utilisation
 
@@ -50,6 +53,67 @@ function Feed() {
   );
 }
 ```
+
+### Les formats
+
+| Format | Comment | Pour |
+|---|---|---|
+| Native, image ou vidéo | `<EasyAdView zone="feed" />` | un fil, une liste |
+| Bandeau | `<EasyAdView zone="footer" variant="banner" sizes={['320x50']} />` | le bas d'un écran |
+| Plein écran, à la demande | `useFullScreenAd('interstitial')` | entre deux niveaux ou deux écrans |
+| À l'ouverture | `<EasyAdProvider appOpen={{ zone: 'open' }}>` | le lancement et le retour dans l'application |
+
+`media` choisit le contenu : `"any"` (par défaut), `"image"`, `"video"` ou `"no_video"`.
+
+### Vidéo
+
+```jsx
+import { VideoView, useVideoPlayer } from 'expo-video';
+import { EasyAdProvider, expoVideo } from '@easyyad/react-native';
+const video = expoVideo({ VideoView, useVideoPlayer });
+// ou : import Video from 'react-native-video';  const video = reactNativeVideo(Video);
+
+<EasyAdProvider publicKey="pk_live_…" storage={AsyncStorage} video={video}>
+```
+
+Les vidéos démarrent sans le son, avec un bouton pour l'activer. Sans lecteur, aucune vidéo n'est demandée : vous
+recevez des annonces avec image.
+
+### Plein écran, quand vous l'appelez
+
+```jsx
+import { useFullScreenAd } from '@easyyad/react-native';
+
+function Level({ onNext }) {
+  const ad = useFullScreenAd('interstitial', { closeAfter: 5 });
+  const finish = async () => {
+    await ad.show();      // se termine à la fermeture ; rien ne s'affiche si aucune annonce n'est prête
+    onNext();
+  };
+  return <Button title="Continuer" onPress={finish} />;
+}
+```
+
+`show()` renvoie `{ shown, clicked, reason }` et ne lève jamais d'erreur. L'annonce suivante se charge toute seule.
+Options : `media`, `closeAfter` (5 s, 15 au plus), `minIntervalSeconds` (30), `preload`, `theme`, `onViewed`, `onPress`.
+
+### À l'ouverture de l'application
+
+```jsx
+<EasyAdProvider publicKey="pk_live_…" storage={AsyncStorage}
+  appOpen={{ zone: 'open', minIntervalMinutes: 240, canShow: () => !isSubscriber }}>
+```
+
+| Option | Par défaut | Rôle |
+|---|---|---|
+| `onLaunch`, `onResume` | oui | Au lancement, au retour au premier plan |
+| `minIntervalMinutes` | 240 | Temps entre deux publicités d'ouverture |
+| `minBackgroundSeconds` | 30 | Absence minimum avant une publicité au retour |
+| `skipFirstLaunches` | 1 | Premiers lancements sans publicité (demande `storage`) |
+| `timeoutMs` | 3000 | Au-delà, l'application s'ouvre sans publicité |
+| `canShow` | | Votre dernier mot (abonné, paiement en cours…) |
+
+Jamais de publicité d'ouverture quand la personne revient d'une annonce.
 
 ### Votre propre design
 
@@ -77,6 +141,8 @@ Posez `viewRef` sur le conteneur : c'est ce qui permet de compter la vue.
 |---|---|
 | `zone` | Clé de l'emplacement (obligatoire) |
 | `variant` | `"native"` (par défaut) ou `"banner"` |
+| `media` | `"any"`, `"image"`, `"video"` ou `"no_video"` |
+| `sizes` | Tailles acceptées, ex. `['320x50']` : le visuel préparé par l'annonceur est montré tel quel |
 | `theme` | `{ background, text, muted, accent, accentText, border, radius }` |
 | `refreshSeconds` | Intervalle entre deux annonces (60 par défaut, 30 au moins) |
 | `language`, `country` | Par défaut : la langue de l'appareil |
@@ -101,6 +167,8 @@ await easyad.markViewed(ad);
 - **La mention reste visible** : « Annonce · EasyAd » (ou `ad.label` dans votre design).
 - **Une vue = la moitié de l'annonce à l'écran pendant une seconde**, application au premier plan. Une seule fois
   par annonce affichée.
+- **Plein écran : au bon moment.** Entre deux contenus, jamais pendant une action, un paiement ou un appel ; pas de
+  récompense en échange d'une publicité.
 - **Pas de clics forcés** ni de clics de votre part : le trafic suspect n'est pas payé et la plateforme peut être
   suspendue.
 - **Vie privée** : le SDK n'envoie qu'un identifiant d'installation aléatoire, jamais l'identité de l'utilisateur.

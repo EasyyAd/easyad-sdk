@@ -5,11 +5,20 @@ import 'package:easyyad_ads/easyyad_ads.dart';
 void main() {
   // Clé publique de votre plateforme (partners.easyyad.com). pk_test_… renvoie une annonce factice.
   EasyAd.init(publicKey: 'pk_test_demo12345678');
-  runApp(const MaterialApp(home: Demo()));
+  // Publicité à l'ouverture : pas au premier lancement, et au plus une fois toutes les 4 heures
+  runApp(MaterialApp(home: EasyAdAppOpen(zone: 'open', child: const Demo())));
 }
 
-class Demo extends StatelessWidget {
+class Demo extends StatefulWidget {
   const Demo({super.key});
+
+  @override
+  State<Demo> createState() => _DemoState();
+}
+
+class _DemoState extends State<Demo> {
+  // Plein écran, chargé d'avance
+  final _full = EasyAdFullScreen(zone: 'interstitial')..load();
 
   @override
   Widget build(BuildContext context) {
@@ -19,6 +28,8 @@ class Demo extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         children: [
           const Text('Votre contenu…'),
+          const SizedBox(height: 16),
+          FilledButton(onPressed: () => _full.show(context), child: const Text('Publicité plein écran')),
           const SizedBox(height: 16),
           // Annonce native : image, titre, texte et bouton, aux couleurs de votre thème
           const EasyAdView(zone: 'feed'),

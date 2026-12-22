@@ -6,6 +6,7 @@ thème, ou votre propre design. Une panne de notre côté ne casse jamais votre 
 
 > **English** — Show EasyAd ads in your Flutter app (Android and iOS) and earn your share of what advertisers pay.
 > Native ads that follow your theme or your own design; an outage on our side never breaks your app.
+> Native, banner, video, full-screen (interstitial) and app-open formats.
 > Get your keys and zones on [partners.easyyad.com](https://partners.easyyad.com), then use `EasyAd.init` and `EasyAdView`.
 
 ## Avant de commencer
@@ -34,6 +35,17 @@ ajoutez dans `android/app/src/main/AndroidManifest.xml`, à l'intérieur de `<ma
 </queries>
 ```
 
+## Les formats
+
+| Format | Comment | Pour |
+|---|---|---|
+| Native, image ou vidéo | `EasyAdView(zone: 'feed')` | un fil, une liste |
+| Bandeau | `EasyAdView(zone: 'footer', variant: EasyAdVariant.banner, sizes: ['320x50'])` | le bas d'un écran |
+| Plein écran, à la demande | `EasyAdFullScreen(zone: 'interstitial')` | entre deux niveaux ou deux écrans |
+| À l'ouverture | `EasyAdAppOpen(zone: 'open', child: …)` | le lancement et le retour dans l'application |
+
+`media` choisit le contenu : `EasyAdMedia.any` (par défaut), `image`, `video` ou `noVideo`.
+
 ## Utilisation
 
 ```dart
@@ -48,6 +60,48 @@ void main() {
 const EasyAdView(zone: 'feed');                                   // native : image, titre, texte, bouton
 const EasyAdView(zone: 'footer', variant: EasyAdVariant.banner);  // bandeau compact
 ```
+
+### Vidéo
+
+Rien à ajouter : une annonce native montre la vidéo de l'annonceur quand il y en a une. Elle démarre sans le son, avec un
+bouton pour l'activer. Pour utiliser votre propre lecteur : `EasyAdVideoPlayer.builder = (context, request) => …`.
+
+### Plein écran, quand vous l'appelez
+
+```dart
+final ad = EasyAdFullScreen(zone: 'interstitial')..load();   // chargée d'avance
+
+Future<void> finishLevel() async {
+  await ad.show(context);     // se termine à la fermeture ; rien ne s'affiche si aucune annonce n'est prête
+  goToNextLevel();
+}
+```
+
+`show()` renvoie `shown`, `clicked` et `reason`, et ne lève jamais d'erreur. Options : `media`, `closeAfter` (5 s,
+15 au plus), `minInterval` (30 s), `preload`, `style`, `onViewed`, `onTap`.
+
+### À l'ouverture de l'application
+
+```dart
+MaterialApp(
+  home: EasyAdAppOpen(
+    zone: 'open',
+    canShow: () => !isSubscriber,
+    child: const HomePage(),
+  ),
+)
+```
+
+| Option | Par défaut | Rôle |
+|---|---|---|
+| `onLaunch`, `onResume` | oui | Au lancement, au retour au premier plan |
+| `minInterval` | 4 h | Temps entre deux publicités d'ouverture |
+| `minBackground` | 30 s | Absence minimum avant une publicité au retour |
+| `skipFirstLaunches` | 1 | Premiers lancements sans publicité |
+| `timeout` | 3 s | Au-delà, l'application s'ouvre sans publicité |
+| `canShow` | | Votre dernier mot (abonné, paiement en cours…) |
+
+Jamais de publicité d'ouverture quand la personne revient d'une annonce.
 
 ### Votre propre design
 
@@ -94,6 +148,8 @@ if (ad != null) {
 - **La mention reste visible** : « Annonce · EasyAd » (ou `ad.label` dans votre design).
 - **Une vue = la moitié de l'annonce à l'écran pendant une seconde**, application au premier plan. Une seule fois
   par annonce affichée.
+- **Plein écran : au bon moment.** Entre deux contenus, jamais pendant une action, un paiement ou un appel ; pas de
+  récompense en échange d'une publicité.
 - **Pas de clics forcés** ni de clics de votre part : le trafic suspect n'est pas payé et la plateforme peut être
   suspendue.
 - **Vie privée** : le SDK n'envoie qu'un identifiant d'installation aléatoire, jamais l'identité de l'utilisateur.

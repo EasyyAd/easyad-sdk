@@ -1,8 +1,12 @@
-import type { ReactNode, RefObject } from 'react';
+import type { ComponentType, ReactNode, RefObject } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 
 export const VERSION: string;
 export const DEFAULT_BASE_URL: string;
+
+/** « any » (au choix), « image », « video » ou « no_video ». */
+export type Media = 'any' | 'image' | 'video' | 'no_video';
+export const MEDIA: Media[];
 
 export interface EasyAdAd {
   id: string | null;
@@ -13,6 +17,10 @@ export interface EasyAdAd {
   title: string;
   body: string;
   imageUrl: string | null;
+  /** Vidéo ou GIF ; start et end (secondes) : l'extrait choisi par l'annonceur. */
+  video: { url: string; gif: boolean; start: number | null; end: number | null } | null;
+  /** Visuel de l'annonceur à une taille exacte (option sizes), à montrer tel quel. */
+  creative: { url: string; width: number; height: number } | null;
   cta: string | null;
   clickUrl: string;
   expiresAt: number;
@@ -44,6 +52,9 @@ export interface FetchOptions {
   language?: string;
   country?: string;
   exclude?: string[];
+  media?: Media;
+  /** Tailles de bannière acceptées, par préférence : ['320x50', '300x250']. */
+  sizes?: string[];
   subId?: string;
 }
 
@@ -67,12 +78,16 @@ export class ViewTracker {
 
 export interface ProviderProps extends Partial<ClientOptions> {
   client?: EasyAdClient;
+  /** Lecteur vidéo : reactNativeVideo(Video) ou expoVideo({ VideoView, useVideoPlayer }). Sans lui, aucune vidéo n'est demandée. */
+  video?: VideoPlayer;
+  /** Publicité à l'ouverture de l'application. */
+  appOpen?: AppOpenOptions & { zone: string };
   children?: ReactNode;
 }
 export function EasyAdProvider(props: ProviderProps): JSX.Element;
 export function useEasyAdClient(): EasyAdClient;
 
-export interface UseEasyAdOptions { refreshSeconds?: number; language?: string; country?: string; exclude?: string[]; enabled?: boolean }
+export interface UseEasyAdOptions { refreshSeconds?: number; language?: string; country?: string; exclude?: string[]; enabled?: boolean; media?: Media; sizes?: string[] }
 export function useEasyAd(zone: string, options?: UseEasyAdOptions): {
   ad: EasyAdAd | null;
   state: 'loading' | 'ready' | 'empty';
@@ -87,6 +102,9 @@ export interface Theme { background?: string; text?: string; muted?: string; acc
 export interface EasyAdViewProps {
   zone: string;
   variant?: 'native' | 'banner';
+  /** Par défaut : « any » en natif, « no_video » en bandeau. */
+  media?: Media;
+  sizes?: string[];
   theme?: Theme;
   style?: StyleProp<ViewStyle>;
   refreshSeconds?: number;
@@ -99,3 +117,60 @@ export interface EasyAdViewProps {
   testID?: string;
 }
 export function EasyAdView(props: EasyAdViewProps): JSX.Element | null;
+
+export interface VideoPlayerProps {
+  uri: string; start: number | null; end: number | null; muted: boolean; paused: boolean; contain: boolean;
+  style?: StyleProp<ViewStyle>; onReady?(): void; onEnd?(): void; onError?(): void;
+}
+export type VideoPlayer = ComponentType<VideoPlayerProps>;
+export function reactNativeVideo(Video: any): VideoPlayer;
+export function expoVideo(modules: { VideoView: any; useVideoPlayer: any }): VideoPlayer;
+
+export interface FullScreenOptions {
+  media?: Media;
+  /** Secondes avant de pouvoir fermer (5 par défaut, 15 au plus). Une vidéo terminée peut toujours être fermée. */
+  closeAfter?: number;
+  theme?: Pick<Theme, 'accent' | 'accentText'>;
+  language?: string;
+  country?: string;
+  onViewed?: (ad: EasyAdAd) => void;
+  onPress?: (ad: EasyAdAd) => void;
+}
+export interface UseFullScreenAdOptions extends FullScreenOptions {
+  /** Charge l'annonce d'avance (oui par défaut). */
+  preload?: boolean;
+  /** Secondes minimum entre deux publicités plein écran (30 par défaut). */
+  minIntervalSeconds?: number;
+}
+export interface FullScreenResult {
+  shown: boolean;
+  clicked: boolean;
+  reason: null | 'not_ready' | 'busy' | 'too_soon' | 'no_provider';
+}
+export function useFullScreenAd(zone: string, options?: UseFullScreenAdOptions): {
+  ready: boolean;
+  loading: boolean;
+  load(): Promise<boolean>;
+  /** Affiche l'annonce prête ; se termine à la fermeture. Ne lève jamais d'erreur. */
+  show(): Promise<FullScreenResult>;
+};
+
+export interface AppOpenOptions extends FullScreenOptions {
+  enabled?: boolean;
+  /** Au lancement (oui par défaut). */
+  onLaunch?: boolean;
+  /** Au retour au premier plan (oui par défaut). */
+  onResume?: boolean;
+  /** Minutes entre deux publicités d'ouverture (240 par défaut). */
+  minIntervalMinutes?: number;
+  /** Absence minimum avant une publicité au retour (30 secondes par défaut). */
+  minBackgroundSeconds?: number;
+  /** Premiers lancements sans publicité (1 par défaut ; demande storage). */
+  skipFirstLaunches?: number;
+  /** Au-delà de ce délai, l'application s'ouvre sans publicité (3000 par défaut). */
+  timeoutMs?: number;
+  /** Votre dernier mot, juste avant l'affichage (paiement en cours, abonné…). */
+  canShow?: () => boolean;
+}
+export function useAppOpenAd(zone: string, options?: AppOpenOptions): void;
+export function AppOpenAd(props: AppOpenOptions & { zone: string }): null;
