@@ -1,16 +1,18 @@
 // Client de l'API revendeur EasyAd pour les applications mobiles : sans dépendance à React Native,
 // donc testable avec Node. Règle d'or : une panne d'EasyAd ne casse jamais l'application (null, jamais d'exception).
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 
 /** Médias acceptés par un emplacement : au choix d'EasyAd, une image, une vidéo, ou tout sauf la vidéo. */
 export const MEDIA = ['any', 'image', 'video', 'no_video'];
 
 const https = (u) => (typeof u === 'string' && /^https:\/\//.test(u) ? u : null);
+const whole = (v) => (Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
 const seconds = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
 export const DEFAULT_BASE_URL = 'https://api.easyyad.com/api/v1';
 
 const KEY_RE = /^pk_(test|live)_[A-Za-z0-9]{8,}$/;
+const APP_RE = /^ea-app-[a-z0-9]{20}$/;
 const SUB_RE = /^[A-Za-z0-9._:@-]{1,64}$/;
 
 /** Identifiant anonyme d'installation : aléatoire, jamais lié à l'utilisateur. */
@@ -57,6 +59,12 @@ function shapeAd(raw, test) {
     // Visuel fait par l'annonceur à une taille exacte (option « sizes ») : à montrer tel quel
     creative: raw.creative && https(raw.creative.url) && raw.creative.w > 0 && raw.creative.h > 0
       ? { url: raw.creative.url, width: raw.creative.w, height: raw.creative.h } : null,
+    // Application promue (Google Play ou App Store) : nom, icône, développeur, note
+    app: raw.app && raw.app.name
+      ? { store: raw.app.store === 'app_store' ? 'app_store' : 'google_play', name: String(raw.app.name), iconUrl: https(raw.app.icon), developer: raw.app.developer || null, rating: raw.app.rating > 0 && raw.app.rating <= 5 ? raw.app.rating : null } : null,
+    // Réglages plein écran de la zone, choisis dans votre espace (null : pas de réglage)
+    adsInRow: whole(raw.settings?.ads_count),
+    closeAfter: whole(raw.settings?.close_after_seconds),
     cta: raw.cta || null,
     clickUrl: raw.click_url,
     expiresAt: raw.expires_at ? Date.parse(raw.expires_at) : Date.now() + 30 * 60e3,
@@ -67,7 +75,10 @@ function shapeAd(raw, test) {
 export class EasyAdClient {
   /**
    * @param {object} o
-   * @param {string} o.publicKey     clé publique de votre plateforme (pk_live_… ou pk_test_…), jamais la clé secrète
+   * @param {string} [o.appId]       identifiant de votre application (ea-app-…), créé dans publisher.easyyad.com
+   * @param {string} [o.packageName] nom de package Android ou bundle id iOS : doit être celui de l'application inscrite
+   * @param {boolean} [o.testMode]   annonces factices, rien n'est compté (avec appId)
+   * @param {string} [o.publicKey]   compte revendeur : clé publique de votre plateforme (pk_live_… ou pk_test_…), jamais la clé secrète
    * @param {string} [o.subId]       votre identifiant pour cette application ou cet utilisateur (« app » par défaut)
    * @param {string} [o.baseUrl]
    * @param {number} [o.timeoutMs]
@@ -78,11 +89,19 @@ export class EasyAdClient {
    * @param {boolean} [o.throwErrors] lève les erreurs au lieu de renvoyer null (tests)
    */
   constructor(o = {}) {
-    if (!o.publicKey || !KEY_RE.test(o.publicKey)) {
+    if (Boolean(o.appId) === Boolean(o.publicKey)) {
+      throw new Error("EasyAd : donnez l'identifiant de votre application (appId, publisher.easyyad.com) ou la clé publique de votre plateforme (publicKey, partners.easyyad.com), pas les deux.");
+    }
+    if (o.appId && !APP_RE.test(o.appId)) throw new Error("EasyAd : identifiant d'application invalide (ea-app-…). Copiez-le depuis publisher.easyyad.com, page Applications.");
+    if (o.publicKey && !KEY_RE.test(o.publicKey)) {
       throw new Error('EasyAd : clé publique invalide. Utilisez votre clé pk_live_… (ou pk_test_… pour essayer), jamais une clé sk_….');
     }
     if (o.subId != null && !SUB_RE.test(String(o.subId))) throw new Error('EasyAd : subId invalide (1 à 64 caractères : lettres, chiffres, . _ : @ -).');
-    this.publicKey = o.publicKey;
+    this.appId = o.appId || null;
+    this.publicKey = o.publicKey || null;
+    this.packageName = o.packageName || null;
+    this.testMode = Boolean(o.testMode);
+    this._space = this.appId ? '/app' : '/reseller';
     this.subId = o.subId != null ? String(o.subId) : 'app';
     this.baseUrl = String(o.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');
     this.timeoutMs = o.timeoutMs ?? 8000;
@@ -91,7 +110,7 @@ export class EasyAdClient {
     this.fetch = o.fetch || globalThis.fetch;
     this.onError = o.onError || null;
     this.throwErrors = Boolean(o.throwErrors);
-    this.isTest = o.publicKey.startsWith('pk_test_');
+    this.isTest = this.testMode || Boolean(this.publicKey?.startsWith('pk_test_'));
     this._visitor = null;
     this._pausedUntil = 0;
     this._viewed = new Set();
@@ -123,7 +142,7 @@ export class EasyAdClient {
       const res = await this.fetch(url.toString(), {
         method,
         headers: {
-          Authorization: `Bearer ${this.publicKey}`,
+          ...(this.appId ? { 'X-EasyAd-App': this.appId } : { Authorization: `Bearer ${this.publicKey}` }),
           Accept: 'application/json',
           ...(body ? { 'Content-Type': 'application/json' } : {}),
         },
@@ -156,7 +175,7 @@ export class EasyAdClient {
   /**
    * Demande une annonce pour un emplacement. Renvoie null s'il n'y en a pas (ou en cas de problème).
    * @param {object} o
-   * @param {string} o.zone           clé de l'emplacement (créé dans partners.easyyad.com)
+   * @param {string} o.zone           clé de l'emplacement (créé dans votre espace EasyAd)
    * @param {string} [o.language]     langue de l'appareil (fr, en-GB…)
    * @param {string} [o.country]      pays (code à 2 lettres), si vous le connaissez
    * @param {string[]} [o.exclude]    annonces déjà à l'écran, pour éviter les doublons
@@ -168,10 +187,12 @@ export class EasyAdClient {
     try {
       if (!o.zone) throw new Error('EasyAd : zone manquante.');
       if (Date.now() < this._pausedUntil) return null;
-      const data = await this._call('GET', '/reseller/ads', {
+      const data = await this._call('GET', `${this._space}/ads`, {
         query: {
           zone: o.zone,
-          sub_id: o.subId || this.subId,
+          sub_id: this.appId ? undefined : o.subId || this.subId,
+          test: this.appId && this.testMode ? 1 : undefined,
+          package: this.packageName,
           visitor: await this.visitorId(),
           language: normalizeLanguage(o.language),
           country: o.country && /^[A-Za-z]{2}$/.test(o.country) ? o.country.toUpperCase() : undefined,
@@ -181,6 +202,12 @@ export class EasyAdClient {
           user_agent: `EasyAdSDK-ReactNative/${VERSION} (${this.platform})`,
         },
       });
+      // Demande refusée (mauvaise application, zone d'un autre support…) : le développeur doit le savoir
+      if (!data.ad && data.reason && data.reason !== 'no_fill' && this.onError) {
+        const e = new Error(data.message || data.reason);
+        e.code = data.reason;
+        try { this.onError(e); } catch { /* rien */ }
+      }
       return shapeAd(data.ad, data.test);
     } catch (e) {
       return this._fail(e);
@@ -196,7 +223,7 @@ export class EasyAdClient {
     if (!token || this._viewed.has(token)) return false;
     this._viewed.add(token);
     try {
-      const data = await this._call('POST', '/reseller/views', { body: { token } });
+      const data = await this._call('POST', `${this._space}/views`, { body: { token } });
       return Boolean(data.counted);
     } catch (e) {
       this._viewed.delete(token);
@@ -207,7 +234,7 @@ export class EasyAdClient {
   /** Vérifie la clé (renvoie true si l'API répond et accepte la clé). */
   async health() {
     try {
-      await this._call('GET', '/reseller/ads', { query: { zone: '__health__', sub_id: this.subId } });
+      await this._call('GET', `${this._space}/ads`, { query: { zone: '__health__', sub_id: this.appId ? undefined : this.subId } });
       return true;
     } catch (e) {
       return e.status === 404 || e.status === 422;     // clé acceptée, zone inconnue : tout va bien

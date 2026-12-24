@@ -39,7 +39,7 @@ test('demande une annonce avec la zone, le sous-identifiant, la langue et un vis
   assert.equal(url.searchParams.get('language'), 'fr-CI');
   assert.equal(url.searchParams.get('country'), 'CI');
   assert.equal(url.searchParams.get('exclude'), 'ad_9');
-  assert.match(url.searchParams.get('user_agent'), /^EasyAdSDK-ReactNative\/1\.1\.0 \(android\)$/);
+  assert.match(url.searchParams.get('user_agent'), /^EasyAdSDK-ReactNative\/1\.2\.0 \(android\)$/);
   assert.match(url.searchParams.get('visitor'), /^v_[0-9a-f]{32}$/);
   assert.equal(init.headers.Authorization, 'Bearer pk_live_abcdefgh123');
 
@@ -122,4 +122,31 @@ test('les liens écrits par l’annonceur s’affichent avec leur texte d’orig
   const fetch = fakeFetch(() => ({ body: { ad: { ...AD, body, body_links: [{ text: 'wave.com', url: 'https://go.easyyad.com/r/xyz' }] } } }));
   const ad = await new EasyAdClient({ publicKey: 'pk_live_abcdefgh123', fetch }).fetchAd({ zone: 'feed' });
   assert.equal(ad.body, 'Inscrivez-vous sur wave.com dès maintenant');
+});
+
+test('identifiant d’application : ses propres adresses, le nom de package, et les refus signalés', async () => {
+  const appId = 'ea-app-abcdefghij0123456789';
+  let body = { ad: { ...AD, settings: { ads_count: 2, close_after_seconds: 0 }, app: { store: 'google_play', name: 'Wave', icon: 'http://non-securise/i.png', rating: 4.6 } } };
+  const fetch = fakeFetch((u) => ({ body: u.pathname.endsWith('/views') ? { counted: true } : body }));
+  const errors = [];
+  const c = new EasyAdClient({ appId, packageName: 'com.exemple.app', testMode: true, fetch, onError: (e) => errors.push(e.code) });
+  const ad = await c.fetchAd({ zone: 'z' });
+  const { url, init } = fetch.calls[0];
+  assert.ok(url.pathname.endsWith('/app/ads'));
+  assert.equal(init.headers['X-EasyAd-App'], appId);
+  assert.equal(init.headers.Authorization, undefined);
+  assert.equal(url.searchParams.get('package'), 'com.exemple.app');
+  assert.equal(url.searchParams.get('test'), '1');
+  assert.equal(url.searchParams.has('sub_id'), false);
+  assert.deepEqual([ad.adsInRow, ad.closeAfter, ad.app.name, ad.app.iconUrl, ad.app.rating], [2, 0, 'Wave', null, 4.6]);
+  assert.equal(await c.markViewed(ad), true);
+  assert.ok(fetch.calls[1].url.pathname.endsWith('/app/views'));
+  body = { ad: null, reason: 'app_mismatch', message: 'Mauvais package' };
+  assert.equal(await c.fetchAd({ zone: 'z' }), null);
+  body = { ad: null, reason: 'no_fill' };
+  assert.equal(await c.fetchAd({ zone: 'z' }), null);
+  assert.deepEqual(errors, ['app_mismatch']);
+  assert.throws(() => new EasyAdClient({}), /appId/);
+  assert.throws(() => new EasyAdClient({ appId, publicKey: 'pk_live_abcdefgh123' }), /pas les deux/);
+  assert.throws(() => new EasyAdClient({ appId: 'com.exemple.app' }), /identifiant/);
 });

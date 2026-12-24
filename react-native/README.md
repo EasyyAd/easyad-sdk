@@ -7,15 +7,21 @@ design. Une panne de notre côté ne casse jamais votre application.
 > **English** — Show EasyAd ads in your React Native or Expo app and earn your share of what advertisers pay.
 > Native ads that follow your colours or your own design; an outage on our side never breaks your app.
 > Native, banner, video, full-screen (interstitial) and app-open formats.
-> Get your keys and zones on [partners.easyyad.com](https://partners.easyyad.com), then use `<EasyAdProvider>` and `<EasyAdView>`.
+> Add your app and create zones on [publisher.easyyad.com](https://publisher.easyyad.com), then use `<EasyAdProvider>` and `<EasyAdView>`.
 
 ## Avant de commencer
 
-1. Ouvrez un compte sur [partners.easyyad.com](https://partners.easyyad.com) et ajoutez votre application comme
-   **plateforme**. Elle est vérifiée par l'équipe EasyAd.
-2. Dans la plateforme, créez vos **emplacements** (par exemple `feed`, `footer`) et copiez votre **clé publique**
-   (`pk_live_…`). La clé `pk_test_…` renvoie une annonce factice : de quoi tout essayer sans rien compter.
-3. N'utilisez **jamais** la clé secrète (`sk_…`) dans une application : elle reste sur votre serveur.
+1. Sur [publisher.easyyad.com](https://publisher.easyyad.com), ouvrez **Applications** et ajoutez la vôtre avec
+   l'adresse de sa fiche Google Play ou App Store (ou son nom de package si elle n'est pas encore publiée).
+2. Créez vos **zones** (native, bannière, plein écran, ouverture) et copiez l'**identifiant de l'application**
+   (`ea-app-…`). Des annonces de test s'affichent aussitôt.
+3. Prouvez que l'application est à vous : une ligne dans le fichier `app-ads.txt` du site indiqué sur la fiche du store.
+
+L'identifiant ne marche que dans l'application inscrite : le SDK envoie son nom de package avec chaque demande.
+
+**Compte revendeur** ([partners.easyyad.com](https://partners.easyyad.com)) : donnez la clé publique de votre
+plateforme (`pk_live_…`, ou `pk_test_…` pour essayer) avec `publicKey` à la place de `appId`. Jamais la clé secrète
+(`sk_…`) dans une application.
 
 ## Installation
 
@@ -37,7 +43,7 @@ import { EasyAdProvider, EasyAdView } from '@easyyad/react-native';
 
 export default function App() {
   return (
-    <EasyAdProvider publicKey="pk_live_…" storage={AsyncStorage}>
+    <EasyAdProvider appId="ea-app-…" packageName="com.exemple.app" storage={AsyncStorage}>
       <Feed />
     </EasyAdProvider>
   );
@@ -53,6 +59,15 @@ function Feed() {
   );
 }
 ```
+
+`packageName` doit être celui de l'application inscrite. Pour le lire tout seul : `Application.applicationId`
+(`expo-application`) ou `DeviceInfo.getBundleId()` (`react-native-device-info`). Dans Expo Go, le package est celui
+d'Expo : seules les annonces de test s'affichent (`testMode`).
+
+### Tester
+
+`<EasyAdProvider appId="ea-app-…" testMode>` : annonces factices, rien n'est compté. `onError` signale les demandes
+refusées, par exemple `app_mismatch` quand le nom de package n'est pas celui de l'application inscrite.
 
 ### Les formats
 
@@ -73,7 +88,7 @@ import { EasyAdProvider, expoVideo } from '@easyyad/react-native';
 const video = expoVideo({ VideoView, useVideoPlayer });
 // ou : import Video from 'react-native-video';  const video = reactNativeVideo(Video);
 
-<EasyAdProvider publicKey="pk_live_…" storage={AsyncStorage} video={video}>
+<EasyAdProvider appId="ea-app-…" packageName="com.exemple.app" storage={AsyncStorage} video={video}>
 ```
 
 Les vidéos démarrent sans le son, avec un bouton pour l'activer. Sans lecteur, aucune vidéo n'est demandée : vous
@@ -95,12 +110,17 @@ function Level({ onNext }) {
 ```
 
 `show()` renvoie `{ shown, clicked, reason }` et ne lève jamais d'erreur. L'annonce suivante se charge toute seule.
-Options : `media`, `closeAfter` (5 s, 15 au plus), `minIntervalSeconds` (30), `preload`, `theme`, `onViewed`, `onPress`.
+Options : `media`, `adsInRow` (1 ou 2), `closeAfter` (15 s au plus), `minIntervalSeconds` (30), `preload`, `theme`, `onViewed`, `onPress`.
+
+Le nombre d'annonces à la suite et l'attente avant de fermer se règlent sur la zone, dans votre espace : pas besoin de
+republier l'application. Une valeur donnée dans le code passe avant.
+
+Quand l'annonce promeut une application, son icône, son nom et sa note (`ad.app`) s'affichent, avec un bouton « Installer ».
 
 ### À l'ouverture de l'application
 
 ```jsx
-<EasyAdProvider publicKey="pk_live_…" storage={AsyncStorage}
+<EasyAdProvider appId="ea-app-…" packageName="com.exemple.app" storage={AsyncStorage}
   appOpen={{ zone: 'open', minIntervalMinutes: 240, canShow: () => !isSubscriber }}>
 ```
 
@@ -149,14 +169,14 @@ Posez `viewRef` sur le conteneur : c'est ce qui permet de compter la vue.
 | `placeholder` | Élément affiché quand il n'y a pas d'annonce (rien par défaut) |
 | `onAdLoaded`, `onNoFill`, `onPress` | Événements |
 
-`<EasyAdProvider subId="user-42">` : votre identifiant pour cette application ou cet utilisateur, pour suivre vos
+`<EasyAdProvider publicKey="pk_live_…" subId="user-42">` (compte revendeur) : votre identifiant pour cet utilisateur, pour suivre vos
 gains dans le détail (par défaut `app`).
 
 ### Sans composant
 
 ```js
 import { EasyAdClient } from '@easyyad/react-native';
-const easyad = new EasyAdClient({ publicKey: 'pk_live_…' });
+const easyad = new EasyAdClient({ appId: 'ea-app-…', packageName: 'com.exemple.app' });
 const ad = await easyad.fetchAd({ zone: 'feed', language: 'fr' });
 // … affichez-la, puis quand la moitié est restée visible une seconde :
 await easyad.markViewed(ad);
@@ -169,9 +189,10 @@ await easyad.markViewed(ad);
   par annonce affichée.
 - **Plein écran : au bon moment.** Entre deux contenus, jamais pendant une action, un paiement ou un appel ; pas de
   récompense en échange d'une publicité.
-- **Pas de clics forcés** ni de clics de votre part : le trafic suspect n'est pas payé et la plateforme peut être
+- **Pas de clics forcés** ni de clics de votre part : le trafic suspect n'est pas payé et l'application peut être
   suspendue.
-- **Vie privée** : le SDK n'envoie qu'un identifiant d'installation aléatoire, jamais l'identité de l'utilisateur.
+- **Vie privée** : le SDK n'envoie qu'un identifiant d'installation aléatoire, la langue et le
+  nom de package de l'application, jamais l'identité de l'utilisateur.
 
 Documentation complète : [easyyad.com/docs/mobile](https://easyyad.com/docs/mobile) · API :
 [api.easyyad.com/docs](https://api.easyyad.com/docs) · Aide : support@easyyad.com

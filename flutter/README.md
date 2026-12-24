@@ -7,15 +7,21 @@ thème, ou votre propre design. Une panne de notre côté ne casse jamais votre 
 > **English** — Show EasyAd ads in your Flutter app (Android and iOS) and earn your share of what advertisers pay.
 > Native ads that follow your theme or your own design; an outage on our side never breaks your app.
 > Native, banner, video, full-screen (interstitial) and app-open formats.
-> Get your keys and zones on [partners.easyyad.com](https://partners.easyyad.com), then use `EasyAd.init` and `EasyAdView`.
+> Add your app and create zones on [publisher.easyyad.com](https://publisher.easyyad.com), then use `EasyAd.init` and `EasyAdView`.
 
 ## Avant de commencer
 
-1. Ouvrez un compte sur [partners.easyyad.com](https://partners.easyyad.com) et ajoutez votre application comme
-   **plateforme**. Elle est vérifiée par l'équipe EasyAd.
-2. Dans la plateforme, créez vos **emplacements** (par exemple `feed`, `footer`) et copiez votre **clé publique**
-   (`pk_live_…`). La clé `pk_test_…` renvoie une annonce factice : de quoi tout essayer sans rien compter.
-3. N'utilisez **jamais** la clé secrète (`sk_…`) dans une application : elle reste sur votre serveur.
+1. Sur [publisher.easyyad.com](https://publisher.easyyad.com), ouvrez **Applications** et ajoutez la vôtre avec
+   l'adresse de sa fiche Google Play ou App Store (ou son nom de package si elle n'est pas encore publiée).
+2. Créez vos **zones** (native, bannière, plein écran, ouverture) et copiez l'**identifiant de l'application**
+   (`ea-app-…`). Des annonces de test s'affichent aussitôt.
+3. Prouvez que l'application est à vous : une ligne dans le fichier `app-ads.txt` du site indiqué sur la fiche du store.
+
+L'identifiant ne marche que dans l'application inscrite : le SDK envoie son nom de package avec chaque demande.
+
+**Compte revendeur** ([partners.easyyad.com](https://partners.easyyad.com)) : donnez la clé publique de votre
+plateforme (`pk_live_…`, ou `pk_test_…` pour essayer) avec `publicKey` à la place de `appId`. Jamais la clé secrète
+(`sk_…`) dans une application.
 
 ## Installation
 
@@ -52,7 +58,7 @@ ajoutez dans `android/app/src/main/AndroidManifest.xml`, à l'intérieur de `<ma
 import 'package:easyyad_ads/easyyad_ads.dart';
 
 void main() {
-  EasyAd.init(publicKey: 'pk_live_…');      // une fois, au démarrage
+  EasyAd.init(appId: 'ea-app-…');      // une fois, au démarrage
   runApp(const MyApp());
 }
 
@@ -77,8 +83,18 @@ Future<void> finishLevel() async {
 }
 ```
 
-`show()` renvoie `shown`, `clicked` et `reason`, et ne lève jamais d'erreur. Options : `media`, `closeAfter` (5 s,
-15 au plus), `minInterval` (30 s), `preload`, `style`, `onViewed`, `onTap`.
+`show()` renvoie `shown`, `clicked` et `reason`, et ne lève jamais d'erreur. Options : `media`, `adsInRow`
+(1 ou 2), `closeAfter` (15 s au plus), `minInterval` (30 s), `preload`, `style`, `onViewed`, `onTap`.
+
+Le nombre d'annonces à la suite et l'attente avant de fermer se règlent sur la zone, dans votre espace : pas besoin de
+republier l'application. Une valeur donnée dans le code passe avant.
+
+Quand l'annonce promeut une application, son icône, son nom et sa note (`ad.app`) s'affichent, avec un bouton « Installer ».
+
+### Tester
+
+`EasyAd.init(appId: 'ea-app-…', testMode: true)` : annonces factices, rien n'est compté. `onError` signale les demandes
+refusées, par exemple `app_mismatch` quand le nom de package n'est pas celui de l'application inscrite.
 
 ### À l'ouverture de l'application
 
@@ -130,8 +146,8 @@ La vue est comptée automatiquement : il suffit que l'annonce soit à l'écran.
 | `placeholder` | Widget affiché quand il n'y a pas d'annonce (rien par défaut) |
 | `onAdLoaded`, `onNoFill`, `onTap` | Événements |
 
-`EasyAd.init(subId: 'user-42')` : votre identifiant pour cette application ou cet utilisateur, pour suivre vos
-gains dans le détail (par défaut `app`).
+`EasyAd.init(publicKey: …, subId: 'user-42')` (compte revendeur) : votre identifiant pour cet utilisateur, pour suivre
+vos gains dans le détail (par défaut `app`).
 
 ### Sans widget
 
@@ -150,9 +166,10 @@ if (ad != null) {
   par annonce affichée.
 - **Plein écran : au bon moment.** Entre deux contenus, jamais pendant une action, un paiement ou un appel ; pas de
   récompense en échange d'une publicité.
-- **Pas de clics forcés** ni de clics de votre part : le trafic suspect n'est pas payé et la plateforme peut être
+- **Pas de clics forcés** ni de clics de votre part : le trafic suspect n'est pas payé et l'application peut être
   suspendue.
-- **Vie privée** : le SDK n'envoie qu'un identifiant d'installation aléatoire, jamais l'identité de l'utilisateur.
+- **Vie privée** : le SDK n'envoie qu'un identifiant d'installation aléatoire, la langue et le
+  nom de package de l'application, jamais l'identité de l'utilisateur.
 
 Documentation complète : [easyyad.com/docs/mobile](https://easyyad.com/docs/mobile) · API :
 [api.easyyad.com/docs](https://api.easyyad.com/docs) · Aide : support@easyyad.com

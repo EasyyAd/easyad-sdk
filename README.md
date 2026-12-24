@@ -20,7 +20,8 @@ votre bot.
 | [`react-native/`](react-native/) | [`@easyyad/react-native`](https://www.npmjs.com/package/@easyyad/react-native) | Applications React Native et Expo |
 
 **Applications mobiles** : les SDK Flutter et React Native affichent des annonces natives dans votre application,
-avec la clé publique de votre plateforme revendeur ([partners.easyyad.com](https://partners.easyyad.com)).
+avec l'identifiant de l'application ([publisher.easyyad.com](https://publisher.easyyad.com)) ou la clé publique
+d'un compte revendeur ([partners.easyyad.com](https://partners.easyyad.com)).
 Voir [`flutter/`](flutter/) et [`react-native/`](react-native/).
 
 Les deux SDK pour bots exposent la même chose : `nextAd` / `next_ad`, `markShown` / `mark_shown`, `serve`, `health`,

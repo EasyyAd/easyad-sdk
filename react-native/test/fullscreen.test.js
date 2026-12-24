@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EasyAdClient } from '../src/client.js';
-import { AppOpenPolicy, closeDelay, FullScreenController } from '../src/fullscreen-logic.js';
+import { AppOpenPolicy, adsInRow, closeDelay, FullScreenController } from '../src/fullscreen-logic.js';
 
 const memory = () => { const m = new Map(); return { getItem: async (k) => m.get(k) ?? null, setItem: async (k, v) => { m.set(k, v); }, m }; };
 const clock = (t = 1_000_000) => { const now = () => now.t; now.t = t; return now; };
@@ -84,4 +84,11 @@ test('stockage en panne ou abîmé : rien ne casse', async () => {
   assert.equal(bad.coldStart(), true);
   await bad.shown();
   assert.equal(bad.coldStart(), false);
+});
+
+test('annonces à la suite : le code, puis la zone, puis une seule', () => {
+  assert.equal(adsInRow(undefined, { adsInRow: 2 }), 2);
+  assert.equal(adsInRow(1, { adsInRow: 2 }), 1);
+  assert.equal(adsInRow(undefined, { adsInRow: null }), 1);
+  assert.equal(adsInRow(9, null), 2);
 });

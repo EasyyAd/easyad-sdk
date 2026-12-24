@@ -240,12 +240,13 @@ class _DefaultAd extends StatelessWidget {
 
     Widget body;
     if (variant == EasyAdVariant.banner) {
+      final thumb = ad.imageUrl ?? ad.app?.iconUrl;
       body = Padding(
         padding: const EdgeInsets.all(10),
         child: Row(children: [
-          if (ad.imageUrl != null)
-            ClipRRect(borderRadius: BorderRadius.circular(style.radius - 6), child: Image.network(ad.imageUrl!, width: 48, height: 48, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(width: 48, height: 48))),
-          if (ad.imageUrl != null) const SizedBox(width: 10),
+          if (thumb != null)
+            ClipRRect(borderRadius: BorderRadius.circular(style.radius - 6), child: Image.network(thumb, width: 48, height: 48, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(width: 48, height: 48))),
+          if (thumb != null) const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               label,

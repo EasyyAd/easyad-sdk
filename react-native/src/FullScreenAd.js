@@ -1,16 +1,16 @@
 // Publicités plein écran : à la demande (useFullScreenAd) et à l'ouverture de l'application (useAppOpenAd).
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Image, Modal, Platform, Pressable, SafeAreaView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { AppState, Image, Modal, Platform, Pressable, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { deviceLanguage, mediaFor, openAd, useEasyAdContext } from './context.js';
-import { AppOpenPolicy, closeDelay, MAX_AGE_MS } from './fullscreen-logic.js';
+import { adsInRow, AppOpenPolicy, closeDelay, MAX_AGE_MS } from './fullscreen-logic.js';
 import { ViewTracker } from './visibility.js';
 
 const h = React.createElement;
 const FULL = { x: 0, y: 0, width: 1, height: 1 };
 
 const TEXTS = {
-  fr: { close: 'Fermer la publicité', wait: 'Fermeture possible dans {n} secondes', mute: 'Couper le son', unmute: 'Activer le son', sound: 'Son', noSound: 'Muet' },
-  en: { close: 'Close the ad', wait: 'You can close in {n} seconds', mute: 'Mute', unmute: 'Unmute', sound: 'Sound', noSound: 'Muted' },
+  fr: { close: 'Fermer la publicité', wait: 'Fermeture possible dans {n} secondes', mute: 'Couper le son', unmute: 'Activer le son', sound: 'Son', noSound: 'Muet', next: 'Annonce suivante', count: 'Annonce {n} sur {m}' },
+  en: { close: 'Close the ad', wait: 'You can close in {n} seconds', mute: 'Mute', unmute: 'Unmute', sound: 'Sound', noSound: 'Muted', next: 'Next ad', count: 'Ad {n} of {m}' },
 };
 
 /** Posé une fois par EasyAdProvider : affiche l'annonce plein écran en cours. */
@@ -26,12 +26,25 @@ export function FullScreenHost() {
       if (!controller.mounted) controller.close();       // la promesse de show() se termine toujours
     };
   }, [controller]);
-  return current ? h(FullScreenAd, { key: current.ad.token, ad: current.ad, options: current.options }) : null;
+  return current ? h(Sequence, { key: current.ad.token, ads: [current.ad, current.next].filter(Boolean), options: current.options }) : null;
 }
 
-function FullScreenAd({ ad, options }) {
+/** Une ou deux annonces à la suite, dans la même fenêtre. */
+function Sequence({ ads, options }) {
+  const { controller } = useEasyAdContext();
+  const [index, setIndex] = useState(0);
+  const back = useRef(null);
+  const last = index >= ads.length - 1;
+  const done = () => { if (last) controller.close(); else setIndex(index + 1); };
+  return h(Modal, { visible: true, animationType: 'fade', transparent: false, statusBarTranslucent: true, supportedOrientations: ['portrait', 'landscape'], onRequestClose: () => back.current?.() },
+    h(FullScreenAd, { key: ads[index].token, ad: ads[index], options, position: index + 1, total: ads.length, onDone: done, back }));
+}
+
+function FullScreenAd({ ad, options, position, total, onDone, back }) {
   const { client, controller, Video } = useEasyAdContext();
-  const delay = closeDelay(options.closeAfter);
+  const delay = closeDelay(options.closeAfter ?? ad.closeAfter);
+  const { width, height } = useWindowDimensions();
+  const [ratio, setRatio] = useState(1.91);
   const [left, setLeft] = useState(delay);
   const [muted, setMuted] = useState(true);
   const [active, setActive] = useState(AppState.currentState !== 'background');
@@ -47,6 +60,7 @@ function FullScreenAd({ ad, options }) {
   // La vue ne compte qu'une fois le média affiché (ou en échec : le texte est alors l'annonce)
   const ready = useRef(!playVideo && !picture);
   const canClose = left <= 0 || ended;
+  const last = position === total;
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => setActive(s === 'active'));
@@ -67,10 +81,18 @@ function FullScreenAd({ ad, options }) {
   }, [ad, client]);
 
   const loaded = () => { ready.current = true; };
+  // Forme de l'image, pour la montrer en entier à toute la largeur
+  useEffect(() => { if (picture) Image.getSize?.(picture, (w, hh) => { if (w > 0 && hh > 0) setRatio(w / hh); }, () => {}); }, [picture]);
   const press = () => { controller.clicked(); options.onPress?.(ad); openAd(client, ad); };
-  const close = () => { if (canClose) controller.close(); };
+  const close = () => { if (canClose) onDone(); };
+  back.current = close;
   const accent = options.theme?.accent || '#2563EB';
   const accentText = options.theme?.accentText || '#FFFFFF';
+
+  const landscape = width > height * 1.1;
+  const fr = t === TEXTS.fr;
+  const app = ad.app;
+  const icon = app?.iconUrl ? h(Image, { source: { uri: app.iconUrl }, style: s.icon, accessible: false, testID: 'easyad-icon' }) : null;
 
   let media = null;
   if (playVideo) {
@@ -81,30 +103,53 @@ function FullScreenAd({ ad, options }) {
   } else if (picture) {
     media = h(Image, { source: { uri: picture }, style: StyleSheet.absoluteFill, resizeMode: 'contain', onLoad: loaded, onError: loaded });
   }
+  const overlap = Boolean(icon && media && !landscape);
 
-  return h(Modal, { visible: true, animationType: 'fade', transparent: false, statusBarTranslucent: true, supportedOrientations: ['portrait', 'landscape'], onRequestClose: close },
-    h(View, { style: s.root, testID: 'easyad-fullscreen' },
-      h(SafeAreaView, { style: [s.flex, Platform.OS === 'android' ? { paddingTop: StatusBar.currentHeight || 0 } : null] },
-        h(View, { style: s.top },
-          h(Text, { style: s.label }, `${ad.label} · EasyAd${ad.isTest ? ' · test' : ''}`),
-          h(View, { style: s.actions },
-            playVideo ? h(Pressable, { onPress: () => setMuted((m) => !m), style: s.pill, hitSlop: 8, accessibilityRole: 'button', accessibilityLabel: muted ? t.unmute : t.mute, testID: 'easyad-sound' },
-              h(Text, { style: s.pillText }, muted ? t.noSound : t.sound)) : null,
-            h(Pressable, {
-              onPress: close, disabled: !canClose, style: [s.pill, s.close, canClose ? s.closeReady : null], hitSlop: 12, accessibilityRole: 'button',
-              accessibilityState: { disabled: !canClose }, accessibilityLabel: canClose ? t.close : t.wait.replace('{n}', String(left)), testID: 'easyad-close',
-            }, h(Text, { style: [s.pillText, canClose ? s.closeText : null] }, canClose ? '✕' : String(left))))),
-        media ? h(Pressable, { style: s.flex, onPress: press, accessibilityRole: 'link', accessibilityLabel: `${ad.label} : ${ad.title}`, testID: 'easyad-media' }, media) : h(View, { style: s.flex }),
-        h(View, { style: s.bottom },
-          h(Text, { style: s.title, numberOfLines: media ? 2 : 5 }, ad.title),
-          ad.body ? h(Text, { style: s.body, numberOfLines: media ? 3 : 10 }, ad.body) : null,
-          h(Pressable, { onPress: press, style: [s.cta, { backgroundColor: accent }], accessibilityRole: 'link', testID: 'easyad-cta' },
-            h(Text, { style: [s.ctaText, { color: accentText }], numberOfLines: 1 }, ad.cta || 'EasyAd'))),
-        media ? null : h(View, { style: s.flex }))));
+  const texts = h(View, { style: overlap ? s.textsOverlap : s.texts },
+    icon,
+    h(Text, { style: s.title, numberOfLines: media ? 2 : 5 }, ad.title),
+    app ? h(Text, { style: s.app, numberOfLines: 1 }, [
+      app.name !== ad.title ? app.name : null,
+      app.rating ? `★ ${app.rating.toFixed(1).replace('.', fr ? ',' : '.')}` : null,
+      app.store === 'app_store' ? 'App Store' : 'Google Play',
+    ].filter(Boolean).join(' · ')) : null,
+    ad.body ? h(Text, { style: s.body, numberOfLines: media ? 3 : 10 }, ad.body) : null);
+
+  const bottom = h(View, { style: s.bottom },
+    h(Pressable, { onPress: press, style: [s.cta, { backgroundColor: accent }], accessibilityRole: 'link', testID: 'easyad-cta' },
+      h(Text, { style: [s.ctaText, { color: accentText }], numberOfLines: 1 }, ad.cta || 'EasyAd')),
+    h(View, { style: s.track, accessible: false }, h(View, { style: [s.bar, { width: `${canClose || !delay ? 100 : Math.round((1 - left / delay) * 100)}%` }] })),
+    h(View, { style: s.foot },
+      h(Text, { style: s.label }, `${ad.label} · EasyAd${ad.isTest ? ' · test' : ''}`),
+      total > 1 ? h(Text, { style: s.label }, t.count.replace('{n}', String(position)).replace('{m}', String(total))) : null));
+
+  // Image : à toute la largeur, avec sa propre forme ; vidéo : toute la place libre
+  const mediaStyle = landscape || playVideo ? s.flex : { width: '100%', aspectRatio: ratio, flexShrink: 1 };
+  const touch = media ? h(Pressable, { style: mediaStyle, onPress: press, accessibilityRole: 'link', accessibilityLabel: `${ad.label} : ${ad.title}`, testID: 'easyad-media' }, media) : null;
+  const scroll = h(ScrollView, { style: s.flex, contentContainerStyle: s.center }, texts, bottom);
+  const inset = Platform.OS === 'android' ? StatusBar.currentHeight || 0 : 0;
+  const backdrop = ad.imageUrl || picture;
+
+  return h(View, { style: s.root, testID: 'easyad-fullscreen' },
+    // Fond : l'image de l'annonce, floutée et assombrie, pour que le texte reste lisible
+    backdrop ? h(Image, { source: { uri: backdrop }, style: StyleSheet.absoluteFill, resizeMode: 'cover', blurRadius: 40, accessible: false }) : null,
+    h(View, { style: [StyleSheet.absoluteFill, s.shade] }),
+    h(SafeAreaView, { style: s.flex },
+      !media ? scroll
+        : landscape ? h(View, { style: s.row }, touch, scroll)
+          : h(View, { style: s.flex }, h(View, { style: s.flex }, touch, texts), bottom)),
+    h(SafeAreaView, { style: s.over, pointerEvents: 'box-none' },
+      h(View, { style: [s.actions, { marginTop: inset + 12 }], pointerEvents: 'box-none' },
+        playVideo ? h(Pressable, { onPress: () => setMuted((m) => !m), style: s.pill, hitSlop: 8, accessibilityRole: 'button', accessibilityLabel: muted ? t.unmute : t.mute, testID: 'easyad-sound' },
+          h(Text, { style: s.pillText }, muted ? t.noSound : t.sound)) : null,
+        h(Pressable, {
+          onPress: close, disabled: !canClose, style: [s.pill, s.close], hitSlop: 12, accessibilityRole: 'button',
+          accessibilityState: { disabled: !canClose }, accessibilityLabel: !canClose ? t.wait.replace('{n}', String(left)) : last ? t.close : t.next, testID: 'easyad-close',
+        }, h(Text, { style: [s.pillText, canClose ? s.closeText : null] }, !canClose ? String(left) : last ? '✕' : '»')))));
 }
 
 /** Annonce plein écran gardée prête, avec son âge. Commun aux deux usages. */
-function useLoadedAd(zone, { media = 'any', language, country }) {
+function useLoadedAd(zone, { media = 'any', language, country, adsInRow: row }) {
   const { client, Video } = useEasyAdContext();
   const ref = useRef(null);
   const busy = useRef(null);
@@ -115,24 +160,32 @@ function useLoadedAd(zone, { media = 'any', language, country }) {
   const take = useCallback(() => {
     const x = ref.current;
     ref.current = null;
-    return x && Date.now() - x.at < MAX_AGE_MS && Date.now() < x.ad.expiresAt ? x.ad : null;
+    return x && Date.now() - x.at < MAX_AGE_MS && Date.now() < x.ad.expiresAt ? x : null;
   }, []);
   const load = useCallback(() => {
     const x = ref.current;
     if (x && Date.now() - x.at < MAX_AGE_MS && Date.now() < x.ad.expiresAt) return Promise.resolve(true);
     if (busy.current) return busy.current;
     if (alive.current) setState('loading');
-    busy.current = client.fetchAd({ zone, media: mediaFor(media, Boolean(Video), client), language: language || deviceLanguage(), country }).then((ad) => {
+    const fetchOne = (exclude) => client.fetchAd({ zone, media: mediaFor(media, Boolean(Video), client), language: language || deviceLanguage(), country, exclude });
+    busy.current = fetchOne().then((ad) => {
       busy.current = null;
-      ref.current = ad ? { ad, at: Date.now() } : null;
+      const x = ad ? { ad, next: null, more: null, at: Date.now() } : null;
+      ref.current = x;
+      if (x && adsInRow(row, ad) > 1) {
+        // Une autre annonce, pour le même affichage ; sinon la première reste seule
+        x.more = fetchOne([ad.id]).then((b) => { if (b && (b.id == null || b.id !== ad.id)) x.next = b; });
+      }
       if (ad?.imageUrl) Image.prefetch?.(ad.imageUrl)?.catch?.(() => {});
       if (alive.current) setState(ad ? 'ready' : 'empty');
       return Boolean(ad);
     });
     return busy.current;
-  }, [client, zone, media, language, country, Video]);
+  }, [client, zone, media, language, country, row, Video]);
 
-  return { state, setState, load, take };
+  const more = useCallback(() => ref.current?.more, []);
+
+  return { state, setState, load, take, more };
 }
 
 /**
@@ -152,13 +205,13 @@ export function useFullScreenAd(zone, options = {}) {
   const show = useCallback(async () => {
     const reason = controller.refusal(opts.current.minIntervalSeconds);
     if (reason) return { shown: false, clicked: false, reason };
-    const ad = take();
-    if (!ad) {
+    const got = take();
+    if (!got) {
       load();                                               // prête pour la prochaine fois
       return { shown: false, clicked: false, reason: 'not_ready' };
     }
     setState('idle');
-    const res = await controller.present(ad, opts.current);
+    const res = await controller.present(got.ad, opts.current, got.next);
     if (preload) load();
     return res;
   }, [controller, take, load, preload]);
@@ -177,7 +230,7 @@ export function useAppOpenAd(zone, options = {}) {
     enabled = true, onLaunch = true, onResume = true, minIntervalMinutes = 240, minBackgroundSeconds = 30, skipFirstLaunches = 1,
     timeoutMs = 3000, closeAfter, theme, onViewed, onPress, language, canShow,
   } = options;
-  const { load, take } = useLoadedAd(zone, options);
+  const { load, take, more } = useLoadedAd(zone, options);
   const opts = useRef({});
   opts.current = { closeAfter, theme, onViewed, onPress, language, canShow };
   const policy = useRef(null);
@@ -190,14 +243,17 @@ export function useAppOpenAd(zone, options = {}) {
     const tryShow = async () => {
       const started = Date.now();
       const ok = await Promise.race([load(), new Promise((r) => { setTimeout(() => r(false), timeoutMs); })]);
+      // Deuxième annonce de la zone : attendue une seconde au plus
+      const second = ok && more();
+      if (second) await Promise.race([second, new Promise((r) => { setTimeout(r, 1000); })]);
       // Trop tard, application quittée entre-temps, autre publicité à l'écran ou refus de l'application : on s'abstient
-      if (!ok || stopped || Date.now() - started > timeoutMs || AppState.currentState !== 'active') return;
+      if (!ok || stopped || Date.now() - started > timeoutMs + 1000 || AppState.currentState !== 'active') return;
       if (opts.current.canShow && !opts.current.canShow()) return;
       if (controller.refusal(30)) return;
-      const ad = take();
-      if (!ad) return;
+      const got = take();
+      if (!got) return;
       p.shown();
-      await controller.present(ad, opts.current);
+      await controller.present(got.ad, opts.current, got.next);
     };
     p.launch().then(() => { if (!stopped && onLaunch && p.coldStart()) tryShow(); });
     const sub = AppState.addEventListener('change', (state) => {
@@ -209,7 +265,7 @@ export function useAppOpenAd(zone, options = {}) {
       }
     });
     return () => { stopped = true; sub.remove(); };
-  }, [enabled, onLaunch, onResume, timeoutMs, client, controller, load, take]);
+  }, [enabled, onLaunch, onResume, timeoutMs, client, controller, load, take, more]);
 }
 
 /** Version composant de useAppOpenAd : à poser une fois, dans EasyAdProvider. N'affiche rien par lui-même. */
@@ -220,18 +276,27 @@ export function AppOpenAd({ zone, ...options }) {
 
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#0B1220' },
+  shade: { backgroundColor: 'rgba(11,18,32,0.68)' },
   flex: { flex: 1 },
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingVertical: 8, minHeight: 56 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  label: { color: '#C7D2EA', fontSize: 12, fontWeight: '600' },
-  pill: { minWidth: 40, height: 40, borderRadius: 20, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.16)' },
+  row: { flex: 1, flexDirection: 'row' },
+  over: { position: 'absolute', top: 0, left: 0, right: 0 },
+  center: { flexGrow: 1, justifyContent: 'center', paddingTop: 56 },
+  actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, marginRight: 12 },
+  label: { color: '#D5DDF0', fontSize: 12, fontWeight: '600' },
+  pill: { minWidth: 44, height: 44, borderRadius: 22, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(11,18,32,0.7)' },
   pillText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-  close: { width: 44, height: 44, borderRadius: 22, paddingHorizontal: 0 },
-  closeReady: { backgroundColor: '#FFFFFF' },
-  closeText: { color: '#0B1220', fontSize: 18 },
-  bottom: { padding: 18, gap: 6 },
-  title: { color: '#FFFFFF', fontSize: 20, fontWeight: '800' },
-  body: { color: '#C7D2EA', fontSize: 15, lineHeight: 21 },
-  cta: { marginTop: 10, minHeight: 50, borderRadius: 14, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
+  close: { width: 44, paddingHorizontal: 0 },
+  closeText: { fontSize: 20 },
+  texts: { paddingHorizontal: 24, paddingVertical: 18, gap: 8, alignItems: 'center' },
+  textsOverlap: { paddingHorizontal: 24, paddingBottom: 18, gap: 8, alignItems: 'center', marginTop: -34 },
+  icon: { width: 96, height: 96, borderRadius: 22, marginBottom: 6 },
+  title: { color: '#FFFFFF', fontSize: 24, lineHeight: 30, fontWeight: '800', textAlign: 'center' },
+  app: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
+  body: { color: '#D5DDF0', fontSize: 15, lineHeight: 21, textAlign: 'center' },
+  bottom: { paddingHorizontal: 24, paddingBottom: 14 },
+  cta: { minHeight: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
   ctaText: { fontSize: 16, fontWeight: '800' },
+  track: { height: 3, borderRadius: 2, marginTop: 16, backgroundColor: 'rgba(255,255,255,0.25)', overflow: 'hidden' },
+  bar: { height: 3, backgroundColor: '#FFFFFF' },
+  foot: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 },
 });

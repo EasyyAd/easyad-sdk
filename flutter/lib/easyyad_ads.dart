@@ -1,7 +1,7 @@
 /// Publicités EasyAd dans les applications Flutter (Android et iOS).
 ///
 /// ```dart
-/// EasyAd.init(publicKey: 'pk_live_…');
+/// EasyAd.init(appId: 'ea-app-…');
 /// const EasyAdView(zone: 'feed');
 /// ```
 library;

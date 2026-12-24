@@ -13,6 +13,7 @@ import 'package:visibility_detector/visibility_detector.dart';
 int _n = 0;
 final List<http.Request> calls = [];
 Map<String, dynamic> extra = {};
+Map<String, dynamic>? refusal;
 int get views => calls.where((r) => r.url.path.endsWith('/views')).length;
 
 Map<String, dynamic> raw() => {
@@ -20,13 +21,17 @@ Map<String, dynamic> raw() => {
       'click_url': 'https://go.easyyad.com/r/abc', 'expires_at': '2099-01-01T00:00:00Z', ...extra,
     };
 
-EasyAdClient client({EasyAdStorage? storage, Duration delay = Duration.zero}) => EasyAdClient(
-      publicKey: 'pk_live_abcdefgh123',
+EasyAdClient client({EasyAdStorage? storage, Duration delay = Duration.zero, String? appId, bool testMode = false, void Function(Object)? onError}) => EasyAdClient(
+      publicKey: appId == null ? 'pk_live_abcdefgh123' : null,
+      appId: appId,
+      testMode: testMode,
+      onError: onError,
+      packageName: 'com.exemple.app',
       storage: storage ?? MemoryEasyAdStorage(),
       httpClient: MockClient((r) async {
         calls.add(r);
         if (delay > Duration.zero) await Future<void>.delayed(delay);
-        return http.Response(jsonEncode(r.url.path.endsWith('/views') ? {'counted': true} : {'ad': raw()}), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+        return http.Response(jsonEncode(r.url.path.endsWith('/views') ? {'counted': true} : (refusal ?? {'ad': raw()})), 200, headers: {'content-type': 'application/json; charset=utf-8'});
       }),
     );
 
@@ -36,6 +41,7 @@ void main() {
   setUp(() {
     calls.clear();
     extra = {};
+    refusal = null;
     EasyAdFullScreen.reset();
     EasyAdVideoPlayer.builder = null;
     VisibilityDetectorController.instance.updateInterval = Duration.zero;
@@ -46,6 +52,72 @@ void main() {
         ctx = c;
         return const Scaffold(body: Text('Jeu'));
       })));
+
+  test('identifiant d’application : ses propres adresses, le nom de package, et les refus signalés', () async {
+    const id = 'ea-app-abcdefghij0123456789';
+    final errors = <Object>[];
+    final c = client(appId: id, testMode: true, onError: errors.add);
+    final ad = (await c.fetchAd(zone: 'z'))!;
+    final r = calls.single;
+    expect(r.url.path, endsWith('/app/ads'));
+    expect(r.headers['X-EasyAd-App'], id);
+    expect(r.headers.containsKey('Authorization'), isFalse);
+    expect(r.url.queryParameters['package'], 'com.exemple.app');
+    expect(r.url.queryParameters['test'], '1');
+    expect(r.url.queryParameters.containsKey('sub_id'), isFalse);
+    expect(await c.markViewed(ad), isTrue);
+    expect(calls.last.url.path, endsWith('/app/views'));
+    refusal = {'ad': null, 'reason': 'app_mismatch', 'message': 'Mauvais package'};
+    expect(await c.fetchAd(zone: 'z'), isNull);
+    expect((errors.single as EasyAdException).code, 'app_mismatch');
+    refusal = {'ad': null, 'reason': 'no_fill', 'message': 'Rien'};
+    expect(await c.fetchAd(zone: 'z'), isNull);
+    expect(errors, hasLength(1));
+    expect(() => EasyAdClient(storage: MemoryEasyAdStorage()), throwsArgumentError);
+    expect(() => EasyAdClient(appId: id, publicKey: 'pk_live_abcdefgh123', storage: MemoryEasyAdStorage()), throwsArgumentError);
+    expect(() => EasyAdClient(appId: 'com.exemple.app', storage: MemoryEasyAdStorage()), throwsArgumentError);
+  });
+
+  testWidgets('deux annonces à la suite, réglées par la zone, avec la fiche de l’application', (t) async {
+    await host(t);
+    extra = {
+      'id': null, 'settings': {'ads_count': 2, 'close_after_seconds': 2},
+      'app': {'store': 'google_play', 'name': 'Wave Mobile', 'icon': null, 'rating': 4.6},
+    };
+    final ad = EasyAdFullScreen(zone: 'inter', client: client(), language: 'fr', preload: false);
+    expect(await ad.load(), isTrue);
+    await t.pump();
+    expect(calls.where((r) => r.url.path.endsWith('/ads')), hasLength(2));
+    EasyAdFullScreenResult? res;
+    ad.show(ctx).then((r) => res = r);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('Annonce 1 sur 2'), findsOneWidget);
+    expect(find.textContaining('Wave Mobile · '), findsOneWidget);
+    expect(find.textContaining(' 4,6 · Google Play'), findsOneWidget);
+    // Retour impossible avant la fin du compte à rebours
+    await t.binding.handlePopRoute();
+    await t.pump();
+    expect(find.text('Annonce 1 sur 2'), findsOneWidget);
+    for (var i = 0; i < 9; i++) {
+      await t.pump(const Duration(milliseconds: 250));
+    }
+    expect(views, 1);
+    expect(find.bySemanticsLabel('Annonce suivante'), findsOneWidget);
+    await t.tap(closeButton);
+    await t.pump();
+    expect(find.text('Annonce 2 sur 2'), findsOneWidget);
+    expect(res, isNull);
+    for (var i = 0; i < 9; i++) {
+      await t.pump(const Duration(milliseconds: 250));
+    }
+    expect(views, 2);
+    expect(find.bySemanticsLabel('Fermer la publicité'), findsOneWidget);
+    await t.tap(closeButton);
+    await t.pumpAndSettle();
+    expect(res!.shown, isTrue);
+    expect(find.text('Jeu'), findsOneWidget);
+  });
 
   test('média, tailles, vidéo et visuel', () async {
     extra = {

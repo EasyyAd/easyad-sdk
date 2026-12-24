@@ -14,10 +14,10 @@ const h = React.createElement;
  *  - video   : votre lecteur, reactNativeVideo(Video) ou expoVideo({ VideoView, useVideoPlayer }) ;
  *  - appOpen : { zone, … } pour une publicité à l'ouverture de l'application (options de useAppOpenAd).
  */
-export function EasyAdProvider({ publicKey, subId, storage, baseUrl, onError, children, client, video, appOpen }) {
+export function EasyAdProvider({ appId, packageName, testMode, publicKey, subId, storage, baseUrl, onError, children, client, video, appOpen }) {
   const c = useMemo(
-    () => client || new EasyAdClient({ publicKey, subId, storage, baseUrl, onError, platform: Platform.OS }),
-    [client, publicKey, subId, storage, baseUrl, onError],
+    () => client || new EasyAdClient({ appId, packageName, testMode, publicKey, subId, storage, baseUrl, onError, platform: Platform.OS }),
+    [client, appId, packageName, testMode, publicKey, subId, storage, baseUrl, onError],
   );
   const controller = useMemo(() => new FullScreenController(), []);
   // Le lecteur est fixé au premier rendu : l'écrire directement dans vos props ne relance rien
@@ -134,7 +134,7 @@ export function EasyAdView({ zone, variant = 'native', theme, style, refreshSeco
   }
   if (variant === 'banner') {
     return h(Pressable, { ref: viewRef, onPress: press, style: [box, s.row], accessibilityRole: 'link', accessibilityLabel: `${ad.label} : ${ad.title}`, testID },
-      ad.imageUrl ? h(Image, { source: { uri: ad.imageUrl }, style: [s.thumb, { borderRadius: t.radius - 6 }] }) : null,
+      ad.imageUrl || ad.app?.iconUrl ? h(Image, { source: { uri: ad.imageUrl || ad.app.iconUrl }, style: [s.thumb, { borderRadius: t.radius - 6 }] }) : null,
       h(View, { style: s.flex },
         label,
         h(Text, { style: [s.title, { color: t.text }], numberOfLines: 1 }, ad.title),

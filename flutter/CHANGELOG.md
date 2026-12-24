@@ -1,3 +1,13 @@
+## 1.2.0
+
+- `EasyAd.init(appId: …)` : applications inscrites dans publisher.easyyad.com, sans compte revendeur.
+- Le nom de package est envoyé avec chaque demande : une zone ne marche que dans l'application inscrite.
+- Plein écran : nouvelle mise en page, deux annonces à la suite si la zone le demande, réglages (`adsInRow`,
+  `closeAfter`) modifiables depuis votre espace sans republier l'application.
+- Annonces d'applications : icône, nom et note de la fiche Google Play ou App Store (`EasyAdAd.app`).
+- `onError` signale les demandes refusées (`app_mismatch`, `app_zone_required`…).
+- App IDs, package check, two ads in a row, app-install ads and a new full-screen layout.
+
 ## 1.1.0
 
 - `EasyAdFullScreen` : publicité plein écran (image ou vidéo) affichée quand vous l'appelez.

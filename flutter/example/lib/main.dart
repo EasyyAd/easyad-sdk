@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:easyyad_ads/easyyad_ads.dart';
 
 void main() {
-  // Clé publique de votre plateforme (partners.easyyad.com). pk_test_… renvoie une annonce factice.
+  // Votre application : EasyAd.init(appId: 'ea-app-…') avec l'identifiant de publisher.easyyad.com.
+  // Ici, une clé de démonstration.
   EasyAd.init(publicKey: 'pk_test_demo12345678');
   // Publicité à l'ouverture : pas au premier lancement, et au plus une fois toutes les 4 heures
   runApp(MaterialApp(home: EasyAdAppOpen(zone: 'open', child: const Demo())));

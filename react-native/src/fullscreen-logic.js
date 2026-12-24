@@ -10,11 +10,14 @@ export function closeDelay(value) {
   return Number.isFinite(n) ? Math.min(15, Math.max(0, Math.round(n))) : 5;
 }
 
+/** Réglage donné dans le code, sinon celui de la zone, sinon une seule annonce ; deux au plus. */
+export const adsInRow = (option, ad) => ((option ?? ad?.adsInRow ?? 1) > 1 ? 2 : 1);
+
 /** Une seule publicité plein écran à la fois, et jamais deux coup sur coup. */
 export class FullScreenController {
   constructor({ now = () => Date.now() } = {}) {
     this.now = now;
-    this.current = null;            // { ad, options, resolve }
+    this.current = null;            // { ad, next, options, resolve }
     this.lastClosedAt = null;
     this.mounted = 0;               // l'hôte est à l'écran (posé par EasyAdProvider)
     this._subs = new Set();
@@ -32,13 +35,13 @@ export class FullScreenController {
     return null;
   }
 
-  /** Affiche l'annonce ; la promesse se termine à la fermeture : { shown, clicked, reason }. */
-  present(ad, options = {}) {
+  /** Affiche l'annonce (ou deux à la suite : `next`) ; la promesse se termine à la fermeture : { shown, clicked, reason }. */
+  present(ad, options = {}, next = null) {
     if (!ad) return Promise.resolve({ shown: false, clicked: false, reason: 'not_ready' });
     const reason = this.refusal(options.minIntervalSeconds);
     if (reason) return Promise.resolve({ shown: false, clicked: false, reason });
     return new Promise((resolve) => {
-      this.current = { ad, options, resolve, clicked: false };
+      this.current = { ad, next, options, resolve, clicked: false };
       this._emit();
     });
   }

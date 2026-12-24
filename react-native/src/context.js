@@ -5,7 +5,7 @@ export const Ctx = createContext(null);
 
 export function useEasyAdContext() {
   const c = useContext(Ctx);
-  if (!c) throw new Error('EasyAd : placez vos emplacements dans <EasyAdProvider publicKey="pk_live_…">.');
+  if (!c) throw new Error('EasyAd : placez vos emplacements dans <EasyAdProvider appId="ea-app-…">.');
   return c;
 }
 

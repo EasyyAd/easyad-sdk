@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -34,7 +35,8 @@ class EasyAdFullScreen {
   EasyAdFullScreen({
     required this.zone,
     this.media = EasyAdMedia.any,
-    this.closeAfter = const Duration(seconds: 5),
+    this.closeAfter,
+    this.adsInRow,
     this.minInterval = const Duration(seconds: 30),
     this.preload = true,
     this.style = const EasyAdStyle(),
@@ -50,8 +52,12 @@ class EasyAdFullScreen {
   /// Image, vidéo, ou au choix d'EasyAd.
   final EasyAdMedia media;
 
-  /// Attente avant de pouvoir fermer (15 secondes au plus). Une vidéo terminée peut toujours être fermée.
-  final Duration closeAfter;
+  /// Attente avant de pouvoir fermer (15 secondes au plus). Par défaut : le réglage de la zone, sinon 5 secondes.
+  /// Une vidéo terminée peut toujours être fermée.
+  final Duration? closeAfter;
+
+  /// Annonces à la suite, 1 ou 2. Par défaut : le réglage de la zone, sinon une seule.
+  final int? adsInRow;
 
   /// Temps minimum entre deux publicités plein écran, toutes zones confondues.
   final Duration minInterval;
@@ -82,7 +88,8 @@ class EasyAdFullScreen {
       ..reset();
   }
 
-  EasyAdAd? _ad;
+  EasyAdAd? _ad, _second;
+  Future<void>? _loadingSecond;
   DateTime? _at;
   Future<bool>? _loading;
 
@@ -92,13 +99,23 @@ class EasyAdFullScreen {
   /// Charge une annonce d'avance. Renvoie false s'il n'y en a pas.
   Future<bool> load() {
     if (isReady) return Future.value(true);
-    return _loading ??= client.fetchAd(zone: zone, media: media, language: language ?? easyAdLanguage(null), country: country).then((ad) {
+    return _loading ??= _fetch(null).then((ad) {
       _loading = null;
       _ad = ad;
+      _second = null;
       _at = DateTime.now();
+      if (ad != null && (adsInRow ?? ad.adsInRow ?? 1) > 1) {
+        _loadingSecond = _fetch(ad).then((b) {
+          // Une autre annonce, pour le même affichage ; sinon la première reste seule
+          if (identical(_ad, ad) && b != null && (b.id == null || b.id != ad.id)) _second = b;
+        });
+      }
       return ad != null;
     });
   }
+
+  Future<EasyAdAd?> _fetch(EasyAdAd? first) =>
+      client.fetchAd(zone: zone, media: media, language: language ?? easyAdLanguage(null), country: country, exclude: [if (first?.id != null) first!.id!]);
 
   EasyAdNotShown? get _refusal {
     if (_showing) return EasyAdNotShown.busy;
@@ -116,8 +133,8 @@ class EasyAdFullScreen {
     }
     final nav = Navigator.maybeOf(context, rootNavigator: true);
     if (nav == null) return const EasyAdFullScreenResult(shown: false, reason: EasyAdNotShown.unavailable);
-    final ad = _ad!;
-    _ad = null;
+    final ads = [_ad!, if (_second != null && !_second!.isExpired) _second!];
+    _ad = _second = null;
     _showing = true;
     var clicked = false;
     try {
@@ -125,7 +142,7 @@ class EasyAdFullScreen {
         fullscreenDialog: true,
         transitionDuration: const Duration(milliseconds: 180),
         reverseTransitionDuration: const Duration(milliseconds: 120),
-        pageBuilder: (_, __, ___) => _FullScreenPage(ad: ad, owner: this, onClicked: () => clicked = true),
+        pageBuilder: (_, __, ___) => _FullScreenPage(ads: ads, owner: this, onClicked: () => clicked = true),
         transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
       ));
     } finally {
@@ -140,9 +157,10 @@ class EasyAdFullScreen {
   }
 }
 
+/// Une ou deux annonces à la suite, dans la même page.
 class _FullScreenPage extends StatefulWidget {
-  const _FullScreenPage({required this.ad, required this.owner, required this.onClicked});
-  final EasyAdAd ad;
+  const _FullScreenPage({required this.ads, required this.owner, required this.onClicked});
+  final List<EasyAdAd> ads;
   final EasyAdFullScreen owner;
   final VoidCallback onClicked;
 
@@ -150,9 +168,45 @@ class _FullScreenPage extends StatefulWidget {
   State<_FullScreenPage> createState() => _FullScreenPageState();
 }
 
-class _FullScreenPageState extends State<_FullScreenPage> with WidgetsBindingObserver {
+class _FullScreenPageState extends State<_FullScreenPage> {
+  int _index = 0;
+
+  void _next() {
+    if (_index < widget.ads.length - 1) {
+      setState(() => _index++);
+    } else {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _FullScreenAd(
+        key: ValueKey(widget.ads[_index].token),
+        ad: widget.ads[_index],
+        position: _index + 1,
+        total: widget.ads.length,
+        owner: widget.owner,
+        onClicked: widget.onClicked,
+        onDone: _next,
+      );
+}
+
+class _FullScreenAd extends StatefulWidget {
+  const _FullScreenAd({super.key, required this.ad, required this.position, required this.total, required this.owner, required this.onClicked, required this.onDone});
+  final EasyAdAd ad;
+  final int position, total;
+  final EasyAdFullScreen owner;
+  final VoidCallback onClicked, onDone;
+
+  @override
+  State<_FullScreenAd> createState() => _FullScreenAdState();
+}
+
+class _FullScreenAdState extends State<_FullScreenAd> with WidgetsBindingObserver {
   static const _step = Duration(milliseconds: 250);
-  late Duration _left = easyAdCloseDelay(widget.owner.closeAfter);
+  static const _soft = Color(0xFFD5DDF0);
+  late final Duration _delay = easyAdCloseDelay(widget.owner.closeAfter ?? ad.closeAfter ?? const Duration(seconds: 5));
+  late Duration _left = _delay;
   late final ViewTracker _tracker;
   late final Timer _timer;
   Duration _clock = Duration.zero;
@@ -162,6 +216,7 @@ class _FullScreenPageState extends State<_FullScreenPage> with WidgetsBindingObs
   bool get _playVideo => ad.video != null && !ad.video!.gif && !_videoFailed;
   String? get _picture => ad.video?.gif == true ? ad.video!.url : (ad.creative?.url ?? ad.imageUrl);
   bool get _canClose => _left <= Duration.zero || _ended;
+  bool get _last => widget.position == widget.total;
 
   @override
   void initState() {
@@ -201,17 +256,10 @@ class _FullScreenPageState extends State<_FullScreenPage> with WidgetsBindingObs
     openEasyAd(widget.owner.client, ad);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final fr = (widget.owner.language ?? easyAdLanguage(context) ?? 'fr').toLowerCase().startsWith('fr');
-    final style = widget.owner.style;
-    final seconds = (_left.inMilliseconds / 1000).ceil();
-    final closeLabel = _canClose ? (fr ? 'Fermer la publicité' : 'Close the ad') : (fr ? 'Fermeture possible dans $seconds secondes' : 'You can close in $seconds seconds');
-
-    Widget? media;
+  Widget? _media(BuildContext context) {
     if (_playVideo) {
       final v = ad.video!;
-      media = EasyAdVideoPlayer.create(
+      return EasyAdVideoPlayer.create(
         context,
         EasyAdVideoRequest(
           url: v.url, start: v.start, end: v.end, muted: _muted, paused: !_active, fit: BoxFit.contain,
@@ -223,97 +271,194 @@ class _FullScreenPageState extends State<_FullScreenPage> with WidgetsBindingObs
           }),
         ),
       );
-    } else if (_picture != null) {
-      media = Image.network(
-        _picture!,
-        fit: BoxFit.contain,
-        frameBuilder: (_, child, frame, __) {
-          if (frame != null) _mediaReady = true;
-          return child;
-        },
-        errorBuilder: (_, __, ___) {
-          _mediaReady = true;
-          return const SizedBox.shrink();
-        },
-      );
     }
+    if (_picture == null) return null;
+    return Image.network(
+      _picture!,
+      fit: BoxFit.contain,
+      width: double.infinity,
+      frameBuilder: (_, child, frame, __) {
+        if (frame == null) return const AspectRatio(aspectRatio: 1.91);
+        _mediaReady = true;
+        return child;
+      },
+      errorBuilder: (_, __, ___) {
+        _mediaReady = true;
+        return const SizedBox(height: 120);
+      },
+    );
+  }
 
-    Widget round({required Widget child, required String label, required Key key, VoidCallback? onTap, Color? color}) => Semantics(
-          button: true,
-          enabled: onTap != null,
-          label: label,
-          excludeSemantics: true,
-          child: Material(
-            color: color ?? Colors.white.withValues(alpha: 0.16),
-            shape: const CircleBorder(),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(key: key, onTap: onTap, child: SizedBox.square(dimension: 44, child: Center(child: child))),
+  Widget _round({required Key key, required String label, required Widget child, VoidCallback? onTap}) => Semantics(
+        button: true,
+        enabled: onTap != null,
+        label: label,
+        excludeSemantics: true,
+        child: Material(
+          color: const Color(0xB30B1220),
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(key: key, onTap: onTap, child: SizedBox.square(dimension: 44, child: Center(child: child))),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final fr = (widget.owner.language ?? easyAdLanguage(context) ?? 'fr').toLowerCase().startsWith('fr');
+    final style = widget.owner.style;
+    final seconds = (_left.inMilliseconds / 1000).ceil();
+    final closeLabel = !_canClose
+        ? (fr ? 'Fermeture possible dans $seconds secondes' : 'You can close in $seconds seconds')
+        : _last
+            ? (fr ? 'Fermer la publicité' : 'Close the ad')
+            : (fr ? 'Annonce suivante' : 'Next ad');
+    final media = _media(context);
+    final app = ad.app;
+    final icon = app?.iconUrl;
+    final landscape = MediaQuery.sizeOf(context).aspectRatio > 1.1;
+    final overlap = icon != null && media != null && !landscape;
+
+    final texts = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (icon != null) ...[
+        if (overlap) const SizedBox(height: 48) else Center(child: _AppIcon(url: icon)),
+        const SizedBox(height: 14),
+      ],
+      Text(ad.title, textAlign: TextAlign.center, maxLines: media == null ? 5 : 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 24, height: 1.25, fontWeight: FontWeight.w800)),
+      if (app != null) ...[
+        const SizedBox(height: 8),
+        Text.rich(
+          TextSpan(children: [
+            if (app.name != ad.title) TextSpan(text: '${app.name} · '),
+            if (app.rating != null) ...[
+              const WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(Icons.star_rounded, size: 17, color: Color(0xFFFBBF24))),
+              TextSpan(text: ' ${app.rating!.toStringAsFixed(1).replaceAll('.', fr ? ',' : '.')} · '),
+            ],
+            TextSpan(text: app.storeName),
+          ]),
+          textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+      ],
+      if (ad.body.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Text(ad.body, textAlign: TextAlign.center, maxLines: media == null ? 8 : 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _soft, fontSize: 15, height: 1.4)),
+      ],
+    ]);
+    final bottom = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      FilledButton(
+        key: const Key('easyad-cta'),
+        onPressed: _open,
+        style: FilledButton.styleFrom(
+          backgroundColor: style.accent ?? const Color(0xFF2563EB),
+          foregroundColor: style.accentText ?? Colors.white,
+          minimumSize: const Size.fromHeight(52),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(style.radius)),
+        ),
+        child: Text(ad.cta ?? 'EasyAd', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+      ),
+      const SizedBox(height: 16),
+      ExcludeSemantics(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(2),
+          child: LinearProgressIndicator(
+            minHeight: 3,
+            value: _canClose || _delay == Duration.zero ? 1 : 1 - _left.inMilliseconds / _delay.inMilliseconds,
+            backgroundColor: const Color(0x40FFFFFF),
+            color: Colors.white,
           ),
-        );
+        ),
+      ),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(child: Text('${ad.label} · EasyAd${ad.isTest ? ' · test' : ''}', style: const TextStyle(color: _soft, fontSize: 12, fontWeight: FontWeight.w600))),
+        if (widget.total > 1) Text(fr ? 'Annonce ${widget.position} sur ${widget.total}' : 'Ad ${widget.position} of ${widget.total}', style: const TextStyle(color: _soft, fontSize: 12, fontWeight: FontWeight.w600)),
+      ]),
+    ]);
+    const side = EdgeInsets.symmetric(horizontal: 24);
+    final together = Padding(padding: const EdgeInsets.fromLTRB(24, 56, 24, 14), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [texts, const SizedBox(height: 20), bottom]));
+    final picture = media == null
+        ? null
+        : Semantics(link: true, label: '${ad.label} : ${ad.title}', child: GestureDetector(key: const Key('easyad-media'), behavior: HitTestBehavior.opaque, onTap: _open, child: media));
 
-    return PopScope(
-      canPop: _canClose,
-      child: Material(
-        color: const Color(0xFF0B1220),
-        child: SafeArea(
-          child: Column(children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              child: Row(children: [
-                Expanded(child: Text('${ad.label} · EasyAd${ad.isTest ? ' · test' : ''}', style: const TextStyle(color: Color(0xFFC7D2EA), fontSize: 12, fontWeight: FontWeight.w600))),
-                if (_playVideo) ...[
-                  round(
-                    key: const Key('easyad-sound'),
-                    label: _muted ? (fr ? 'Activer le son' : 'Unmute') : (fr ? 'Couper le son' : 'Mute'),
-                    onTap: () => setState(() => _muted = !_muted),
-                    child: Icon(_muted ? Icons.volume_off : Icons.volume_up, color: Colors.white, size: 20),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                round(
-                  key: const Key('easyad-close'),
-                  label: closeLabel,
-                  color: _canClose ? Colors.white : null,
-                  onTap: _canClose ? () => Navigator.of(context).pop() : null,
-                  child: _canClose
-                      ? const Icon(Icons.close, color: Color(0xFF0B1220), size: 22)
-                      : Text('$seconds', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
-                ),
-              ]),
-            ),
-            Expanded(
-              child: media == null
-                  ? const SizedBox.shrink()
-                  : Semantics(link: true, label: '${ad.label} : ${ad.title}', child: GestureDetector(key: const Key('easyad-media'), behavior: HitTestBehavior.opaque, onTap: _open, child: SizedBox.expand(child: media))),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text(ad.title, maxLines: media == null ? 5 : 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
-                if (ad.body.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(ad.body, maxLines: media == null ? 8 : 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFFC7D2EA), fontSize: 15, height: 1.4)),
-                ],
-                const SizedBox(height: 16),
-                FilledButton(
-                  key: const Key('easyad-cta'),
-                  onPressed: _open,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: style.accent ?? const Color(0xFF2563EB),
-                    foregroundColor: style.accentText ?? Colors.white,
-                    minimumSize: const Size.fromHeight(50),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(style.radius)),
-                  ),
-                  child: Text(ad.cta ?? 'EasyAd', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                ),
-              ]),
-            ),
-            if (media == null) const Spacer(),
+    final Widget content;
+    if (picture == null || landscape) {
+      final panel = Center(child: SingleChildScrollView(child: together));
+      content = picture == null ? panel : Row(children: [Expanded(child: SizedBox.expand(child: picture)), Expanded(child: panel)]);
+    } else {
+      // En haut le média, à cheval dessus l'icône de l'application, puis les textes ; le bouton reste en bas
+      content = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (_playVideo) Expanded(child: picture) else Flexible(child: picture),
+            Stack(clipBehavior: Clip.none, children: [
+              Padding(padding: side + const EdgeInsets.only(top: 18, bottom: 18), child: texts),
+              if (overlap) Positioned(top: -34, left: 0, right: 0, child: Center(child: _AppIcon(url: icon))),
+            ]),
           ]),
         ),
+        Padding(padding: side + const EdgeInsets.only(bottom: 14), child: bottom),
+      ]);
+    }
+
+    return PopScope(
+      canPop: _canClose && _last,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _canClose) widget.onDone();
+      },
+      child: Material(
+        color: const Color(0xFF0B1220),
+        child: Stack(fit: StackFit.expand, children: [
+          // Fond : l'image de l'annonce, floutée et assombrie, pour que le texte reste lisible
+          if (_picture != null || ad.imageUrl != null)
+            ExcludeSemantics(
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40, tileMode: TileMode.clamp),
+                child: Image.network(ad.imageUrl ?? _picture!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+              ),
+            ),
+          const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x660B1220), Color(0xD90B1220)]))),
+          SafeArea(top: picture == null || landscape, child: content),
+          SafeArea(
+            child: Align(
+              alignment: AlignmentDirectional.topEnd,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (_playVideo) ...[
+                    _round(
+                      key: const Key('easyad-sound'),
+                      label: _muted ? (fr ? 'Activer le son' : 'Unmute') : (fr ? 'Couper le son' : 'Mute'),
+                      onTap: () => setState(() => _muted = !_muted),
+                      child: Icon(_muted ? Icons.volume_off : Icons.volume_up, color: Colors.white, size: 20),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  _round(
+                    key: const Key('easyad-close'),
+                    label: closeLabel,
+                    onTap: _canClose ? widget.onDone : null,
+                    child: _canClose
+                        ? Icon(_last ? Icons.close : Icons.skip_next, color: Colors.white, size: 24)
+                        : Text('$seconds', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        ]),
       ),
     );
   }
+}
+
+class _AppIcon extends StatelessWidget {
+  const _AppIcon({required this.url});
+  final String url;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: Image.network(url, width: 96, height: 96, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.square(dimension: 96)),
+      );
 }
 
 /// Publicité à l'ouverture de l'application : au lancement et au retour au premier plan. À poser une fois, autour de
@@ -337,7 +482,8 @@ class EasyAdAppOpen extends StatefulWidget {
     this.skipFirstLaunches = 1,
     this.timeout = const Duration(seconds: 3),
     this.media = EasyAdMedia.any,
-    this.closeAfter = const Duration(seconds: 5),
+    this.closeAfter,
+    this.adsInRow,
     this.style = const EasyAdStyle(),
     this.language,
     this.country,
@@ -361,7 +507,10 @@ class EasyAdAppOpen extends StatefulWidget {
   /// Au-delà de ce délai, l'application s'ouvre sans publicité.
   final Duration timeout;
   final EasyAdMedia media;
-  final Duration closeAfter;
+
+  /// Comme [EasyAdFullScreen.closeAfter] et [EasyAdFullScreen.adsInRow].
+  final Duration? closeAfter;
+  final int? adsInRow;
   final EasyAdStyle style;
   final String? language, country;
 
@@ -376,7 +525,7 @@ class EasyAdAppOpen extends StatefulWidget {
 class _EasyAdAppOpenState extends State<EasyAdAppOpen> with WidgetsBindingObserver {
   EasyAdClient get _client => widget.client ?? EasyAd.client;
   late final EasyAdFullScreen _ad = EasyAdFullScreen(
-    zone: widget.zone, media: widget.media, closeAfter: widget.closeAfter, style: widget.style,
+    zone: widget.zone, media: widget.media, closeAfter: widget.closeAfter, adsInRow: widget.adsInRow, style: widget.style,
     language: widget.language, country: widget.country, client: widget.client, preload: false,
   );
   late final EasyAdAppOpenPolicy _policy = EasyAdAppOpenPolicy(
@@ -406,6 +555,8 @@ class _EasyAdAppOpenState extends State<EasyAdAppOpen> with WidgetsBindingObserv
 
   Future<void> _tryShow() async {
     final ok = await _ad.load().timeout(widget.timeout, onTimeout: () => false);
+    // Deuxième annonce de la zone : attendue une seconde au plus
+    if (ok) await _ad._loadingSecond?.timeout(const Duration(seconds: 1), onTimeout: () {});
     if (!ok || !mounted || !_active || !(widget.canShow?.call() ?? true)) return;
     final show = _ad.show(context);
     // show() pose l'annonce tout de suite, ou refuse (autre publicité à l'écran, trop tôt)

@@ -37,6 +37,34 @@ class EasyAdCreative {
   }
 }
 
+/// Application promue par l'annonce, d'après sa fiche Google Play ou App Store.
+class EasyAdApp {
+  const EasyAdApp({required this.name, this.iconUrl, this.developer, this.rating, required this.store});
+  final String name;
+  final String? iconUrl;
+  final String? developer;
+
+  /// Note de la fiche, sur 5.
+  final double? rating;
+
+  /// « google_play » ou « app_store ».
+  final String store;
+  String get storeName => store == 'app_store' ? 'App Store' : 'Google Play';
+
+  static EasyAdApp? fromJson(Object? raw) {
+    if (raw is! Map || raw['name'] is! String || (raw['name'] as String).isEmpty) return null;
+    final icon = raw['icon'];
+    final rating = raw['rating'];
+    return EasyAdApp(
+      name: raw['name'] as String,
+      iconUrl: icon is String && icon.startsWith('https://') ? icon : null,
+      developer: raw['developer'] is String ? raw['developer'] as String : null,
+      rating: rating is num && rating > 0 && rating <= 5 ? rating.toDouble() : null,
+      store: raw['store'] == 'app_store' ? 'app_store' : 'google_play',
+    );
+  }
+}
+
 /// Une annonce EasyAd, prête à afficher avec votre propre design.
 class EasyAdAd {
   const EasyAdAd({
@@ -53,6 +81,9 @@ class EasyAdAd {
     required this.isTest,
     this.video,
     this.creative,
+    this.app,
+    this.adsInRow,
+    this.closeAfter,
   });
 
   final String? id;
@@ -68,6 +99,13 @@ class EasyAdAd {
   final String? imageUrl;
   final EasyAdVideo? video;
   final EasyAdCreative? creative;
+
+  /// Présent quand l'annonce fait installer une application.
+  final EasyAdApp? app;
+
+  /// Réglages plein écran de la zone, choisis dans votre espace (null : pas de réglage).
+  final int? adsInRow;
+  final Duration? closeAfter;
   final String? cta;
 
   /// Page de l'annonceur (lien suivi EasyAd) : à ouvrir au toucher.
@@ -98,6 +136,9 @@ class EasyAdAd {
       }
       return t;
     }
+    final settings = raw['settings'];
+    int? setting(String k) => settings is Map && settings[k] is num ? (settings[k] as num).toInt() : null;
+    final close = setting('close_after_seconds');
     final exp = raw['expires_at'] is String ? DateTime.tryParse(raw['expires_at'] as String) : null;
     return EasyAdAd(
       id: raw['id']?.toString(),
@@ -112,6 +153,9 @@ class EasyAdAd {
       expiresAt: exp ?? DateTime.now().add(const Duration(minutes: 30)),
       video: EasyAdVideo.fromJson(raw['video']),
       creative: EasyAdCreative.fromJson(raw['creative']),
+      app: EasyAdApp.fromJson(raw['app']),
+      adsInRow: setting('ads_count'),
+      closeAfter: close == null ? null : Duration(seconds: close),
       isTest: test || token.startsWith('test_'),
     );
   }

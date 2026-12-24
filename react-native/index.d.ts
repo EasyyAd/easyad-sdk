@@ -21,6 +21,11 @@ export interface EasyAdAd {
   video: { url: string; gif: boolean; start: number | null; end: number | null } | null;
   /** Visuel de l'annonceur à une taille exacte (option sizes), à montrer tel quel. */
   creative: { url: string; width: number; height: number } | null;
+  /** Application promue, d'après sa fiche Google Play ou App Store. */
+  app: { store: 'google_play' | 'app_store'; name: string; iconUrl: string | null; developer: string | null; rating: number | null } | null;
+  /** Réglages plein écran de la zone (null : pas de réglage). */
+  adsInRow: number | null;
+  closeAfter: number | null;
   cta: string | null;
   clickUrl: string;
   expiresAt: number;
@@ -33,8 +38,14 @@ export interface Storage {
 }
 
 export interface ClientOptions {
-  /** Clé publique de votre plateforme : pk_live_… (ou pk_test_… pour essayer). Jamais la clé secrète. */
-  publicKey: string;
+  /** Identifiant de votre application (ea-app-…), créé dans publisher.easyyad.com. */
+  appId?: string;
+  /** Nom de package Android ou bundle id iOS : doit être celui de l'application inscrite. */
+  packageName?: string;
+  /** Annonces factices, rien n'est compté (avec appId). */
+  testMode?: boolean;
+  /** Compte revendeur : clé publique de votre plateforme, pk_live_… (ou pk_test_…). Jamais la clé secrète. */
+  publicKey?: string;
   /** Votre identifiant pour cette application ou cet utilisateur. « app » par défaut. */
   subId?: string;
   baseUrl?: string;
@@ -128,7 +139,9 @@ export function expoVideo(modules: { VideoView: any; useVideoPlayer: any }): Vid
 
 export interface FullScreenOptions {
   media?: Media;
-  /** Secondes avant de pouvoir fermer (5 par défaut, 15 au plus). Une vidéo terminée peut toujours être fermée. */
+  /** Annonces à la suite, 1 ou 2. Par défaut : le réglage de la zone. */
+  adsInRow?: 1 | 2;
+  /** Secondes avant de pouvoir fermer (15 au plus). Par défaut : le réglage de la zone, sinon 5. Une vidéo terminée peut toujours être fermée. */
   closeAfter?: number;
   theme?: Pick<Theme, 'accent' | 'accentText'>;
   language?: string;
