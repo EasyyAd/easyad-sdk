@@ -46,3 +46,33 @@ class ViewTracker {
     _done = false;
   }
 }
+
+/// Temps passé à l'écran par une annonce, et moment de laisser la place à la suivante. Le délai vient d'EasyAd ;
+/// l'application peut l'allonger ou couper la rotation, pas le raccourcir. Sans autre annonce, on redemande moins souvent.
+class AdRotation {
+  AdRotation(Duration? server, Duration? own)
+      : _every = server == null || own == Duration.zero
+            ? null
+            : [const Duration(seconds: 30), server, own ?? Duration.zero].reduce((a, b) => a > b ? a : b);
+
+  static const Duration _longest = Duration(minutes: 5);
+  Duration? _every;
+  Duration _time = Duration.zero;
+
+  Duration? get every => _every;
+
+  /// Ajoute [step] si l'annonce est [visible]. Renvoie true quand elle a fait son temps.
+  bool sample(bool visible, Duration step) {
+    final every = _every;
+    if (every == null || !visible) return false;
+    _time += step;
+    return _time >= every;
+  }
+
+  void missed() {
+    _time = Duration.zero;
+    final every = _every;
+    if (every == null || every >= _longest) return;
+    _every = every * 2 > _longest ? _longest : every * 2;
+  }
+}

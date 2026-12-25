@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'ad.dart';
 
 /// Version du SDK (envoyée dans l'agent utilisateur).
-const String easyAdSdkVersion = '1.2.0';
+const String easyAdSdkVersion = '1.3.0';
 
 final RegExp _keyRe = RegExp(r'^pk_(test|live)_[A-Za-z0-9]{8,}$');
 final RegExp _appRe = RegExp(r'^ea-app-[a-z0-9]{20}$');
@@ -191,7 +191,7 @@ class EasyAdClient {
 
   /// Demande une annonce pour un emplacement ([zone] : la clé de la zone, créée dans votre espace EasyAd).
   /// Renvoie null quand il n'y en a pas, ou en cas de problème.
-  Future<EasyAdAd?> fetchAd({required String zone, String? language, String? country, List<String> exclude = const [], String? subId, EasyAdMedia media = EasyAdMedia.any, List<String> sizes = const []}) async {
+  Future<EasyAdAd?> fetchAd({required String zone, String? language, String? country, List<String> exclude = const [], bool rotation = false, String? subId, EasyAdMedia media = EasyAdMedia.any, List<String> sizes = const []}) async {
     try {
       if (zone.isEmpty) throw ArgumentError('EasyAd : zone manquante.');
       if (DateTime.now().isBefore(_pausedUntil)) return null;
@@ -203,6 +203,7 @@ class EasyAdClient {
         'visitor': await visitorId(),
         'language': normalizeLanguage(language),
         'country': country != null && RegExp(r'^[A-Za-z]{2}$').hasMatch(country) ? country.toUpperCase() : null,
+        if (rotation) 'rotation': '1',
         'exclude': exclude.where((e) => e.isNotEmpty).take(20).join(','),
         'media': media.value,
         // Tailles de bannière acceptées, par préférence (« 320x50 »)

@@ -1,3 +1,11 @@
+## 1.3.0
+
+- Rotation : le délai vient d'EasyAd (40 à 60 s selon l'annonce) et ne compte que le temps passé à l'écran.
+- L'annonce suivante est différente de celle en place ; quand rien d'autre ne correspond, l'annonce en place reste.
+- Rien n'est compté ni changé sur une page recouverte par une autre.
+- `refresh: Duration.zero` coupe la rotation. `EasyAdAd.refresh` et `fetchAd(rotation: true)` pour votre propre affichage.
+- Ads now rotate after 40 to 60 seconds actually spent on screen; the delay is chosen by EasyAd.
+
 ## 1.2.0
 
 - `EasyAd.init(appId: …)` : applications inscrites dans publisher.easyyad.com, sans compte revendeur.

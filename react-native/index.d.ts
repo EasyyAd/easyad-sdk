@@ -29,6 +29,8 @@ export interface EasyAdAd {
   cta: string | null;
   clickUrl: string;
   expiresAt: number;
+  /** Secondes à l'écran avant l'annonce suivante (null : pas de rotation). */
+  refreshSeconds: number | null;
   isTest: boolean;
 }
 
@@ -67,6 +69,8 @@ export interface FetchOptions {
   /** Tailles de bannière acceptées, par préférence : ['320x50', '300x250']. */
   sizes?: string[];
   subId?: string;
+  /** Annonce suivante d'un emplacement resté à l'écran : si la réponse est null, gardez l'annonce en place. */
+  rotation?: boolean;
 }
 
 export class EasyAdClient {
@@ -98,7 +102,7 @@ export interface ProviderProps extends Partial<ClientOptions> {
 export function EasyAdProvider(props: ProviderProps): JSX.Element;
 export function useEasyAdClient(): EasyAdClient;
 
-export interface UseEasyAdOptions { refreshSeconds?: number; language?: string; country?: string; exclude?: string[]; enabled?: boolean; media?: Media; sizes?: string[] }
+export interface UseEasyAdOptions { refreshSeconds?: number | false; active?: boolean; language?: string; country?: string; exclude?: string[]; enabled?: boolean; media?: Media; sizes?: string[] }
 export function useEasyAd(zone: string, options?: UseEasyAdOptions): {
   ad: EasyAdAd | null;
   state: 'loading' | 'ready' | 'empty';
@@ -118,7 +122,10 @@ export interface EasyAdViewProps {
   sizes?: string[];
   theme?: Theme;
   style?: StyleProp<ViewStyle>;
-  refreshSeconds?: number;
+  /** Par défaut : le délai choisi par EasyAd (40 à 60 s). Un nombre plus grand l'allonge, 0 coupe la rotation. */
+  refreshSeconds?: number | false;
+  /** false : l'écran est recouvert par un autre (useIsFocused() de React Navigation), rien n'est compté ni changé. */
+  active?: boolean;
   language?: string;
   country?: string;
   placeholder?: ReactNode;

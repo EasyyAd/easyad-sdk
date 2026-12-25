@@ -60,7 +60,7 @@ class EasyAdView extends StatefulWidget {
     this.media,
     this.sizes = const [],
     this.style = const EasyAdStyle(),
-    this.refresh = const Duration(seconds: 60),
+    this.refresh,
     this.language,
     this.country,
     this.placeholder,
@@ -83,8 +83,8 @@ class EasyAdView extends StatefulWidget {
   final List<String> sizes;
   final EasyAdStyle style;
 
-  /// Intervalle entre deux annonces (30 secondes au moins).
-  final Duration refresh;
+  /// Par défaut : le délai choisi par EasyAd (40 à 60 s à l'écran). Plus long : il l'allonge ; [Duration.zero] : pas de rotation.
+  final Duration? refresh;
 
   /// Langue des annonces : par défaut celle de l'appareil.
   final String? language;
@@ -107,8 +107,10 @@ class EasyAdView extends StatefulWidget {
 class _EasyAdViewState extends State<EasyAdView> with WidgetsBindingObserver {
   EasyAdAd? _ad;
   bool _empty = false;
-  Timer? _timer;
+  Timer? _retry;
   ViewTracker? _tracker;
+  AdRotation? _rotation;
+  bool _busy = false, _onTop = true;
   Timer? _tick;
   double _fraction = 0;
   // Temps compté par le minuteur (250 ms par tour) : fiable même quand l'horloge de l'appareil change
@@ -124,11 +126,23 @@ class _EasyAdViewState extends State<EasyAdView> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _load();
-    final every = widget.refresh < const Duration(seconds: 30) ? const Duration(seconds: 30) : widget.refresh;
-    _timer = Timer.periodic(every, (_) {
-      if (_active) _load();
-    });
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Une page recouverte par une autre reste montée, avec ses animations arrêtées : l'annonce n'y est pas vue
+    // ignore: deprecated_member_use
+    _onTop = TickerMode.of(context);
+  }
+
+  @override
+  void didUpdateWidget(EasyAdView old) {
+    super.didUpdateWidget(old);
+    if (old.zone != widget.zone) _load();
+  }
+
+  bool get _live => _active && _onTop;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -139,36 +153,80 @@ class _EasyAdViewState extends State<EasyAdView> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _timer?.cancel();
+    _retry?.cancel();
     _tick?.cancel();
     super.dispose();
   }
 
-  Future<void> _load() async {
+  int _turn = 0;
+
+  Future<EasyAdAd?> _ask({bool rotation = false, List<String> exclude = const []}) {
     // Votre propre design ne montre une vidéo que si vous la demandez : l'annonceur ne paie pas un clip jamais affiché
     final media = widget.media ?? (widget.variant == EasyAdVariant.banner || widget.builder != null ? EasyAdMedia.noVideo : EasyAdMedia.any);
-    final ad = await _client.fetchAd(zone: widget.zone, language: widget.language ?? easyAdLanguage(context), country: widget.country, media: media, sizes: widget.sizes);
-    if (!mounted) return;
+    return _client.fetchAd(
+        zone: widget.zone, language: widget.language ?? easyAdLanguage(context), country: widget.country, media: media, sizes: widget.sizes, rotation: rotation, exclude: exclude);
+  }
+
+  Future<void> _load() async {
+    final mine = ++_turn;
+    final ad = await _ask();
+    if (!mounted || mine != _turn) return;
+    _show(ad);
+    if (ad == null) widget.onNoFill?.call();
+  }
+
+  void _show(EasyAdAd? ad) {
     setState(() {
       _ad = ad;
       _empty = ad == null;
     });
     _tick?.cancel();
-    if (ad != null) {
-      widget.onAdLoaded?.call(ad);
-      _tracker = ViewTracker(() => _client.markViewed(ad));
-      // La règle demande une seconde d'affilée : on remesure régulièrement, même sans défilement
-      _tick = Timer.periodic(const Duration(milliseconds: 250), (_) {
-        if (_tracker?.done ?? true) {
-          _tick?.cancel();
-          return;
-        }
-        _clock += const Duration(milliseconds: 250);
-        _tracker!.sample(_fraction, now: _now, active: _active);
-      });
-    } else {
-      widget.onNoFill?.call();
+    _retry?.cancel();
+    _busy = false;
+    if (ad == null) {
+      // Emplacement vide : nouvel essai chaque minute, application au premier plan
+      if (widget.refresh != Duration.zero) {
+        _retry = Timer.periodic(const Duration(seconds: 60), (_) {
+          if (_live) _load();
+        });
+      }
+      return;
     }
+    widget.onAdLoaded?.call(ad);
+    final tracker = _tracker = ViewTracker(() => _client.markViewed(ad));
+    final rotation = _rotation = AdRotation(ad.refresh, widget.refresh);
+    // La règle demande une seconde d'affilée : on remesure régulièrement, même sans défilement. Ensuite, seul le temps
+    // passé à l'écran compte pour la rotation.
+    const step = Duration(milliseconds: 250);
+    _tick = Timer.periodic(step, (_) {
+      if (tracker.done && rotation.every == null) {
+        _tick?.cancel();
+        return;
+      }
+      _clock += step;
+      tracker.sample(_fraction, now: _now, active: _live);
+      if (rotation.sample(_live && _fraction >= minVisibleFraction, step) && !_busy) _rotate(ad);
+    });
+  }
+
+  Future<void> _rotate(EasyAdAd current) async {
+    _busy = true;
+    final mine = ++_turn;
+    final next = await _ask(rotation: true, exclude: [if (current.id != null) current.id!]);
+    if (!mounted || mine != _turn) return;
+    if (next == null) {
+      // Rien de neuf : l'annonce en place reste
+      _rotation?.missed();
+      _busy = false;
+      return;
+    }
+    // L'image est prête avant le changement : pas de cadre vide
+    final image = next.creative?.url ?? (next.video == null ? next.imageUrl : null);
+    if (image != null) {
+      await precacheImage(NetworkImage(image), context, onError: (_, __) {}).timeout(const Duration(seconds: 5), onTimeout: () {});
+      if (!mounted || mine != _turn) return;
+    }
+    _show(next);
   }
 
   void _open() {
@@ -187,7 +245,7 @@ class _EasyAdViewState extends State<EasyAdView> with WidgetsBindingObserver {
       key: _detectorKey,
       onVisibilityChanged: (info) {
         _fraction = info.visibleFraction;
-        _tracker?.sample(_fraction, now: _now, active: _active);
+        _tracker?.sample(_fraction, now: _now, active: _live);
       },
       child: Semantics(link: true, label: '${ad.label} : ${ad.title}', child: child),
     );

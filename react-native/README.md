@@ -164,13 +164,28 @@ Posez `viewRef` sur le conteneur : c'est ce qui permet de compter la vue.
 | `media` | `"any"`, `"image"`, `"video"` ou `"no_video"` |
 | `sizes` | Tailles acceptées, ex. `['320x50']` : le visuel préparé par l'annonceur est montré tel quel |
 | `theme` | `{ background, text, muted, accent, accentText, border, radius }` |
-| `refreshSeconds` | Intervalle entre deux annonces (60 par défaut, 30 au moins) |
+| `refreshSeconds` | Par défaut, le délai choisi par EasyAd (40 à 60 s). Un nombre plus grand l'allonge, `0` coupe la rotation |
+| `active` | `false` quand l'écran est recouvert par un autre (voir « Rotation ») |
 | `language`, `country` | Par défaut : la langue de l'appareil |
 | `placeholder` | Élément affiché quand il n'y a pas d'annonce (rien par défaut) |
 | `onAdLoaded`, `onNoFill`, `onPress` | Événements |
 
 `<EasyAdProvider publicKey="pk_live_…" subId="user-42">` (compte revendeur) : votre identifiant pour cet utilisateur, pour suivre vos
 gains dans le détail (par défaut `app`).
+
+### Rotation
+
+Tant que l'écran reste ouvert, l'annonce change toute seule après 40 à 60 secondes **passées à l'écran** : EasyAd choisit
+le délai selon le type d'annonce, son budget et le nombre de campagnes en attente. Un emplacement hors de l'écran ou une
+application en arrière-plan ne tourne pas. Quand rien d'autre ne correspond, l'annonce en place reste.
+
+Avec React Navigation, un écran recouvert reste monté. Indiquez-le, pour que rien n'y soit compté :
+
+```jsx
+import { useIsFocused } from '@react-navigation/native';
+
+<EasyAdView zone="feed" active={useIsFocused()} />
+```
 
 ### Sans composant
 
@@ -180,6 +195,9 @@ const easyad = new EasyAdClient({ appId: 'ea-app-…', packageName: 'com.exemple
 const ad = await easyad.fetchAd({ zone: 'feed', language: 'fr' });
 // … affichez-la, puis quand la moitié est restée visible une seconde :
 await easyad.markViewed(ad);
+// … et après ad.refreshSeconds secondes à l'écran (null : pas de rotation) :
+const next = await easyad.fetchAd({ zone: 'feed', rotation: true, exclude: [ad.id] });
+if (next) { /* affichez next */ }        // null : gardez l'annonce en place
 ```
 
 ## Les règles

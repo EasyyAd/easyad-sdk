@@ -141,13 +141,20 @@ La vue est comptée automatiquement : il suffit que l'annonce soit à l'écran.
 | `zone` | Clé de l'emplacement (obligatoire) |
 | `variant` | `EasyAdVariant.native` (par défaut) ou `EasyAdVariant.banner` |
 | `style` | `EasyAdStyle(background:, text:, muted:, accent:, accentText:, border:, radius:)` |
-| `refresh` | Intervalle entre deux annonces (60 s par défaut, 30 s au moins) |
+| `refresh` | Par défaut, le délai choisi par EasyAd (40 à 60 s). Une durée plus longue l'allonge, `Duration.zero` coupe la rotation |
 | `language`, `country` | Par défaut : la langue de l'appareil |
 | `placeholder` | Widget affiché quand il n'y a pas d'annonce (rien par défaut) |
 | `onAdLoaded`, `onNoFill`, `onTap` | Événements |
 
 `EasyAd.init(publicKey: …, subId: 'user-42')` (compte revendeur) : votre identifiant pour cet utilisateur, pour suivre
 vos gains dans le détail (par défaut `app`).
+
+### Rotation
+
+Tant que l'écran reste ouvert, l'annonce change toute seule après 40 à 60 secondes **passées à l'écran** : EasyAd choisit
+le délai selon le type d'annonce, son budget et le nombre de campagnes en attente. Un emplacement hors de l'écran,
+recouvert par une autre page, ou une application en arrière-plan ne tourne pas. Quand rien d'autre ne correspond,
+l'annonce en place reste.
 
 ### Sans widget
 
@@ -156,6 +163,9 @@ final ad = await EasyAd.client.fetchAd(zone: 'feed', language: 'fr');
 if (ad != null) {
   // … affichez-la, puis quand la moitié est restée visible une seconde :
   await EasyAd.client.markViewed(ad);
+  // … et après ad.refresh à l'écran (null : pas de rotation) :
+  final next = await EasyAd.client.fetchAd(zone: 'feed', rotation: true, exclude: [if (ad.id != null) ad.id!]);
+  // next null : gardez l'annonce en place
 }
 ```
 

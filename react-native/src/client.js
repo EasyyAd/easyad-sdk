@@ -1,7 +1,7 @@
 // Client de l'API revendeur EasyAd pour les applications mobiles : sans dépendance à React Native,
 // donc testable avec Node. Règle d'or : une panne d'EasyAd ne casse jamais l'application (null, jamais d'exception).
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 
 /** Médias acceptés par un emplacement : au choix d'EasyAd, une image, une vidéo, ou tout sauf la vidéo. */
 export const MEDIA = ['any', 'image', 'video', 'no_video'];
@@ -65,6 +65,8 @@ function shapeAd(raw, test) {
     // Réglages plein écran de la zone, choisis dans votre espace (null : pas de réglage)
     adsInRow: whole(raw.settings?.ads_count),
     closeAfter: whole(raw.settings?.close_after_seconds),
+    // Secondes à l'écran avant l'annonce suivante, choisies par EasyAd (null : pas de rotation, 60 si l'API ne le dit pas)
+    refreshSeconds: raw.refresh_seconds === undefined ? 60 : whole(raw.refresh_seconds) || null,
     cta: raw.cta || null,
     clickUrl: raw.click_url,
     expiresAt: raw.expires_at ? Date.parse(raw.expires_at) : Date.now() + 30 * 60e3,
@@ -196,6 +198,7 @@ export class EasyAdClient {
           visitor: await this.visitorId(),
           language: normalizeLanguage(o.language),
           country: o.country && /^[A-Za-z]{2}$/.test(o.country) ? o.country.toUpperCase() : undefined,
+          rotation: o.rotation ? 1 : undefined,
           exclude: Array.isArray(o.exclude) && o.exclude.length ? o.exclude.filter(Boolean).slice(0, 20).join(',') : undefined,
           media: MEDIA.includes(o.media) ? o.media : 'any',
           sizes: Array.isArray(o.sizes) && o.sizes.length ? o.sizes.filter((x) => /^\d{2,4}x\d{2,4}$/.test(x)).slice(0, 10).join(',') : undefined,

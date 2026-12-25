@@ -40,3 +40,31 @@ export class ViewTracker {
 
   reset() { this.since = null; this.done = false; }
 }
+
+/** refreshSeconds={0} ou {false} : l'emplacement garde son annonce. */
+export const rotationOff = (own) => own === 0 || own === false;
+
+/**
+ * Temps passé à l'écran par une annonce, et moment de laisser la place à la suivante. Le délai vient d'EasyAd ;
+ * l'application peut l'allonger, pas le raccourcir. Sans autre annonce à montrer, on redemande de moins en moins souvent.
+ */
+export class Rotation {
+  constructor(server, own) {
+    this.every = !server || rotationOff(own) ? null : Math.max(30, server, Number(own) || 0) * 1000;
+    this.time = 0;
+    this.last = null;
+  }
+
+  /** Une mesure. Renvoie true quand l'annonce a fait son temps. */
+  sample(visible, now = Date.now()) {
+    // Une mesure en retard (minuteur gelé en arrière-plan) ne compte pas pour plus de deux secondes
+    if (visible && this.last != null) this.time += Math.max(0, Math.min(2000, now - this.last));
+    this.last = visible ? now : null;
+    return this.every != null && visible && this.time >= this.every;
+  }
+
+  missed() {
+    this.time = 0;
+    if (this.every != null) this.every = Math.max(this.every, Math.min(300000, this.every * 2));
+  }
+}

@@ -84,7 +84,11 @@ class EasyAdAd {
     this.app,
     this.adsInRow,
     this.closeAfter,
+    this.refresh,
   });
+
+  /// Temps à l'écran avant l'annonce suivante, choisi par EasyAd (null : pas de rotation).
+  final Duration? refresh;
 
   final String? id;
 
@@ -143,6 +147,11 @@ class EasyAdAd {
     return EasyAdAd(
       id: raw['id']?.toString(),
       token: token,
+      refresh: !raw.containsKey('refresh_seconds')
+          ? const Duration(seconds: 60)
+          : raw['refresh_seconds'] is num && (raw['refresh_seconds'] as num) > 0
+              ? Duration(seconds: (raw['refresh_seconds'] as num).round())
+              : null,
       label: (raw['label'] as String?)?.trim().isNotEmpty == true ? raw['label'] as String : 'Ad',
       format: (raw['format'] as String?) ?? 'native',
       title: plain(raw['title']),

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:easyyad_ads/easyyad_ads.dart';
+import 'package:easyyad_ads/src/visibility.dart' show AdRotation;
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,7 +65,7 @@ void main() {
     expect(q['language'], 'fr-CI');
     expect(q['country'], 'CI');
     expect(q['exclude'], 'ad_9');
-    expect(q['user_agent'], 'EasyAdSDK-Flutter/1.2.0 (android)');
+    expect(q['user_agent'], 'EasyAdSDK-Flutter/1.3.0 (android)');
     expect(q['visitor'], matches(RegExp(r'^v_[0-9a-f]{32}$')));
     expect(calls.list.first.headers['Authorization'], 'Bearer pk_live_abcdefgh123');
     await c.fetchAd(zone: 'feed');
@@ -102,6 +103,14 @@ void main() {
     expect(jsonDecode(calls.views.first.body), {'token': ad['token']});
   });
 
+  test('rotation : le délai d’EasyAd, allongé ou coupé par l’application, jamais raccourci', () {
+    expect(AdRotation(const Duration(seconds: 45), null).every, const Duration(seconds: 45));
+    expect(AdRotation(const Duration(seconds: 45), const Duration(seconds: 30)).every, const Duration(seconds: 45));
+    expect(AdRotation(const Duration(seconds: 45), const Duration(seconds: 90)).every, const Duration(seconds: 90));
+    expect(AdRotation(const Duration(seconds: 45), Duration.zero).every, isNull);
+    expect(AdRotation(null, null).every, isNull);
+  });
+
   test('règle de visibilité : la moitié pendant une seconde, au premier plan', () {
     var n = 0;
     final t = ViewTracker(() => n++);
@@ -117,13 +126,14 @@ void main() {
     expect(visibleFraction(0, 700, 400, 200, 400, 800), 0.5);
   });
 
-  testWidgets('EasyAdView affiche l’annonce, compte la vue une fois, puis rien sans annonce', (tester) async {
+  testWidgets('EasyAdView affiche l’annonce, compte la vue une fois, puis tourne', (tester) async {
     VisibilityDetectorController.instance.updateInterval = Duration.zero;
     final calls = Calls();
     var fill = true;
-    final c = client(calls, (r) async => r.url.path.endsWith('/views') ? json({'counted': true}) : json(fill ? {'ad': ad} : {'ad': null}));
+    Map<String, Object?>? next;
+    final c = client(calls, (r) async => r.url.path.endsWith('/views') ? json({'counted': true}) : json({'ad': fill ? {...ad, 'refresh_seconds': 40} : (next == null ? null : {...next, 'refresh_seconds': 40})}));
     EasyAd.client = c;
-    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: Center(child: SizedBox(width: 360, child: EasyAdView(zone: 'feed', refresh: Duration(seconds: 30)))))));
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: Center(child: SizedBox(width: 360, child: EasyAdView(zone: 'feed'))))));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
     expect(find.text('Annonce · EasyAd'), findsOneWidget);
@@ -137,12 +147,41 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     expect(calls.views.length, 1);
 
-    // Plus d'annonce au rafraîchissement : l'emplacement disparaît
+    Future<void> spend(int seconds) async {
+      await tester.pump(Duration(seconds: seconds));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+    }
+
+    // 40 secondes à l'écran : la suivante est demandée, sans celle en place ; rien de neuf, l'annonce reste
     fill = false;
-    await tester.pump(const Duration(seconds: 30));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-    await tester.pump();
+    int served() => calls.list.where((r) => r.url.path.endsWith('/ads')).length;
+    expect(served(), 1);
+    await spend(30);
+    expect(served(), 1);
+    await spend(12);
+    expect(served(), 2);
+    expect(calls.list.last.url.queryParameters['rotation'], '1');
+    expect(calls.list.last.url.queryParameters['exclude'], ad['id']);
+    expect(find.text('Wave'), findsOneWidget);
+    // Puis de moins en moins souvent
+    await spend(42);
+    expect(served(), 2);
+    next = {...ad, 'id': 'ad_2', 'token': 'b' * 32, 'title': 'Djamo', 'image_url': null};
+    await spend(42);
+    expect(served(), 3);
+    expect(find.text('Djamo'), findsOneWidget);
     expect(find.text('Wave'), findsNothing);
+    await spend(2);
+    expect(calls.views.length, 2);
+
+    // Page recouverte par une autre : plus rien ne tourne
+    final nav = tester.state<NavigatorState>(find.byType(Navigator));
+    nav.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('dessus'))));
+    await tester.pumpAndSettle();
+    final before = served();
+    await spend(120);
+    expect(served(), before);
     await tester.pumpWidget(const SizedBox());
   });
 

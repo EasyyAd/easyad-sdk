@@ -5,9 +5,16 @@ import { EasyAdClient } from './client.js';
 import { Ctx, deviceLanguage, mediaFor, openAd, useEasyAdContext } from './context.js';
 import { FullScreenController } from './fullscreen-logic.js';
 import { AppOpenAd, FullScreenHost } from './FullScreenAd.js';
-import { ViewTracker } from './visibility.js';
+import { MIN_RATIO, Rotation, rotationOff, ViewTracker, visibleRatio } from './visibility.js';
 
 const h = React.createElement;
+
+/** Attend l'image de l'annonce suivante (5 secondes au plus) : pas de cadre vide au changement. */
+function ready(ad) {
+  const uri = ad.creative?.url || (ad.video ? null : ad.imageUrl);
+  if (!uri || typeof Image.prefetch !== 'function') return Promise.resolve();
+  return Promise.race([Promise.resolve(Image.prefetch(uri)).catch(() => {}), new Promise((res) => { setTimeout(res, 5000); })]);
+}
 
 /**
  * Partage un client EasyAd avec tous les emplacements de l'application, et affiche les publicités plein écran.
@@ -27,46 +34,90 @@ export function EasyAdProvider({ appId, packageName, testMode, publicKey, subId,
 }
 
 /**
- * Une annonce pour un emplacement : chargement, rafraîchissement, vue comptée et clic.
+ * Une annonce pour un emplacement : chargement, rotation, vue comptée et clic.
+ * Rotation : EasyAd choisit le délai (40 à 60 s selon l'annonce). refreshSeconds l'allonge, 0 la coupe ; active: false
+ * la met en pause (écran recouvert par un autre : passez useIsFocused() de React Navigation).
  * Pour afficher l'annonce avec votre propre design : utilisez ce crochet, posez viewRef sur votre conteneur
  * et appelez open() au toucher.
  */
-export function useEasyAd(zone, { refreshSeconds = 60, language, country, exclude, enabled = true, media = 'any', sizes } = {}) {
+export function useEasyAd(zone, { refreshSeconds, language, country, exclude, enabled = true, active: onScreen = true, media = 'any', sizes } = {}) {
   const { client, Video } = useEasyAdContext();
   const [ad, setAd] = useState(null);
   const [state, setState] = useState('loading');          // loading | ready | empty
   const viewRef = useRef(null);
-  const tracker = useRef(null);
-  const active = useRef(AppState.currentState !== 'background');
-  const refresh = Math.max(30, Number(refreshSeconds) || 60);
+  const foreground = useRef(AppState.currentState !== 'background');
+  const shown = useRef(onScreen);
+  shown.current = onScreen;
+  const turn = useRef(0);                                 // une réponse arrivée trop tard est ignorée
+
+  const ask = useCallback((more) => client.fetchAd({
+    zone, language: language || deviceLanguage(), country, sizes, media: mediaFor(media, Boolean(Video), client), ...more,
+    exclude: [...(more?.exclude || []), ...(exclude || [])],
+  }), [client, zone, language, country, exclude && exclude.join(','), media, sizes && sizes.join(','), Video]);
 
   const load = useCallback(async () => {
-    const next = await client.fetchAd({ zone, language: language || deviceLanguage(), country, exclude, sizes, media: mediaFor(media, Boolean(Video), client) });
+    const mine = ++turn.current;
+    const next = await ask();
+    if (mine !== turn.current) return;
     setAd(next);
     setState(next ? 'ready' : 'empty');
-  }, [client, zone, language, country, exclude && exclude.join(','), media, sizes && sizes.join(','), Video]);
+  }, [ask]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => { foreground.current = s === 'active'; });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     if (!enabled) return undefined;
     load();
-    const t = setInterval(() => { if (active.current) load(); }, refresh * 1000);
-    const sub = AppState.addEventListener('change', (s) => { active.current = s === 'active'; });
-    return () => { clearInterval(t); sub.remove(); };
-  }, [load, refresh, enabled]);
+    return () => { turn.current++; };
+  }, [load, enabled]);
 
-  // Vue comptée : la moitié de l'annonce à l'écran pendant une seconde, application au premier plan
+  // Emplacement vide : nouvel essai chaque minute, application au premier plan
   useEffect(() => {
-    if (!ad) return undefined;
-    tracker.current = new ViewTracker(() => client.markViewed(ad));
-    const t = setInterval(() => {
-      const node = viewRef.current;
-      if (!node || typeof node.measureInWindow !== 'function' || tracker.current.done) return;
-      node.measureInWindow((x, y, width, height) => {
-        tracker.current?.sample({ x, y, width, height }, Dimensions.get('window'), Date.now(), active.current);
-      });
-    }, 250);
+    if (!enabled || state !== 'empty' || rotationOff(refreshSeconds)) return undefined;
+    const t = setInterval(() => { if (foreground.current && shown.current) load(); }, 60000);
     return () => clearInterval(t);
-  }, [ad, client]);
+  }, [state, load, enabled, refreshSeconds]);
+
+  // Vue comptée (la moitié de l'annonce à l'écran pendant une seconde), puis rotation après le délai donné par EasyAd :
+  // seul compte le temps où l'annonce est vraiment à l'écran, application au premier plan
+  useEffect(() => {
+    if (!ad || !enabled) return undefined;
+    const tracker = new ViewTracker(() => client.markViewed(ad));
+    const rotation = new Rotation(ad.refreshSeconds, refreshSeconds);
+    let busy = false;
+    let stopped = false;
+
+    const rotate = async () => {
+      busy = true;
+      const mine = ++turn.current;
+      const next = await ask({ rotation: true, exclude: ad.id ? [ad.id] : [] });
+      if (stopped || mine !== turn.current) return;
+      if (!next) { rotation.missed(); busy = false; return; }      // rien de neuf : l'annonce en place reste
+      await ready(next);
+      if (stopped || mine !== turn.current) return;
+      setAd(next);
+      setState('ready');
+    };
+    const sample = (rect) => {
+      if (stopped) return;
+      const screen = Dimensions.get('window');
+      const live = foreground.current && shown.current;
+      if (rect) tracker.sample(rect, screen, Date.now(), live);
+      // Conteneur sans mesure (votre propre affichage sans viewRef) : on se fie au premier plan
+      if (rotation.sample(live && (!rect || visibleRatio(rect, screen) >= MIN_RATIO), Date.now()) && !busy) rotate();
+    };
+    let n = 0;
+    const t = setInterval(() => {
+      if (tracker.done && n++ % 4) return;                         // vue comptée : une mesure par seconde suffit
+      const node = viewRef.current;
+      if (node && typeof node.measureInWindow === 'function') node.measureInWindow((x, y, width, height) => sample({ x, y, width, height }));
+      else sample(null);
+    }, 250);
+    return () => { stopped = true; clearInterval(t); };
+  }, [ad, client, ask, enabled, refreshSeconds]);
 
   const open = useCallback(() => openAd(client, ad), [client, ad]);
 
@@ -112,8 +163,8 @@ function fit(creative) {
  *           l'annonceur a préparé un visuel à l'une d'elles, il est montré tel quel.
  * Sans annonce, rien n'est affiché (pas de cadre vide), sauf si vous passez placeholder.
  */
-export function EasyAdView({ zone, variant = 'native', theme, style, refreshSeconds, language, country, media, sizes, placeholder = null, onAdLoaded, onNoFill, onPress, testID }) {
-  const { ad, state, viewRef, open } = useEasyAd(zone, { refreshSeconds, language, country, sizes, media: media || (variant === 'banner' ? 'no_video' : 'any') });
+export function EasyAdView({ zone, variant = 'native', theme, style, refreshSeconds, active, language, country, media, sizes, placeholder = null, onAdLoaded, onNoFill, onPress, testID }) {
+  const { ad, state, viewRef, open } = useEasyAd(zone, { refreshSeconds, active, language, country, sizes, media: media || (variant === 'banner' ? 'no_video' : 'any') });
   const t = { ...DEFAULT_THEME, ...(theme || {}) };
 
   useEffect(() => {
