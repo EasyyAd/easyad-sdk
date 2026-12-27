@@ -57,5 +57,10 @@ jobs:
           elif curl -sf "https://pub.dev/api/packages/easyyad_ads/versions/$VERSION" > /dev/null; then
             echo "easyyad_ads $VERSION is already on pub.dev: nothing to do."
           else
-            flutter pub publish --force < /dev/null
+            # Jeton temporaire signé par GitHub : sans lui, pub attend une connexion Google qui ne viendra jamais
+            PUB_TOKEN=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https%3A%2F%2Fpub.dev" | jq -er .value)
+            echo "::add-mask::$PUB_TOKEN"
+            export PUB_TOKEN
+            flutter pub token add https://pub.dev --env-var PUB_TOKEN
+            timeout 300 flutter pub publish --force < /dev/null
           fi
