@@ -1,3 +1,8 @@
+## 1.4.2
+
+- Même version que le SDK React Native, sans changement pour Flutter.
+- Version aligned with the React Native SDK; no change for Flutter.
+
 ## 1.4.1
 
 - Zone réglée sur deux annonces : si `show()` suit de près le chargement, la deuxième annonce est attendue (1,5 seconde au

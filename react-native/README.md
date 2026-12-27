@@ -82,6 +82,9 @@ refusées, par exemple `app_mismatch` quand le nom de package n'est pas celui de
 
 ### Vidéo
 
+Depuis la version 1.4.2, `expo-video` ou `react-native-video` est branché tout seul dès qu'il est installé dans votre application :
+rien d'autre à écrire. `video={false}` coupe les vidéos. Pour choisir vous-même le lecteur :
+
 ```jsx
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { EasyAdProvider, expoVideo } from '@easyyad/react-native';

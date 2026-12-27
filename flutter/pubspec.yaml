@@ -1,6 +1,6 @@
 name: easyyad_ads
 description: Show EasyAd ads in your Flutter app (Android and iOS) and earn your share of what advertisers pay. Native, banner, video, full-screen and app-open formats.
-version: 1.4.1
+version: 1.4.2
 homepage: https://easyyad.com/docs/mobile
 repository: https://github.com/EasyyAd/easyad-sdk/tree/main/flutter
 issue_tracker: https://github.com/EasyyAd/easyad-sdk/issues

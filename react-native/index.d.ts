@@ -106,8 +106,8 @@ export class ViewTracker {
 
 export interface ProviderProps extends Partial<ClientOptions> {
   client?: EasyAdClient;
-  /** Lecteur vidéo : reactNativeVideo(Video) ou expoVideo({ VideoView, useVideoPlayer }). Sans lui, aucune vidéo n'est demandée. */
-  video?: VideoPlayer;
+  /** Lecteur vidéo. Facultatif si expo-video ou react-native-video est installé ; false : jamais de vidéo. */
+  video?: VideoPlayer | false;
   /** Publicité à l'ouverture de l'application. */
   appOpen?: AppOpenOptions & { zone: string };
   children?: ReactNode;

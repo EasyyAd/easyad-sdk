@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppState, Dimensions, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { EasyAdClient } from './client.js';
 import { Ctx, deviceLanguage, mediaFor, openAd, useEasyAdContext } from './context.js';
+import { detectPlayer } from './video.js';
 import { closestSource, FullScreenController } from './fullscreen-logic.js';
 import { AppOpenAd, FullScreenHost } from './FullScreenAd.js';
 import { MIN_RATIO, Rotation, rotationOff, ViewTracker, visibleRatio } from './visibility.js';
@@ -19,7 +20,7 @@ function ready(ad) {
 
 /**
  * Partage un client EasyAd avec tous les emplacements de l'application, et affiche les publicités plein écran.
- *  - video   : votre lecteur, reactNativeVideo(Video) ou expoVideo({ VideoView, useVideoPlayer }) ;
+ *  - video   : facultatif si expo-video ou react-native-video est installé (branché tout seul). Sinon votre lecteur, reactNativeVideo(Video) ou expoVideo({ VideoView, useVideoPlayer }) ;
  *  - appOpen : { zone, … } pour une publicité à l'ouverture de l'application (options de useAppOpenAd).
  */
 export function EasyAdProvider({ appId, packageName, testMode, publicKey, subId, storage, baseUrl, onError, children, client, video, appOpen }) {
@@ -29,7 +30,9 @@ export function EasyAdProvider({ appId, packageName, testMode, publicKey, subId,
   );
   const controller = useMemo(() => new FullScreenController(), []);
   // Le lecteur est fixé au premier rendu : l'écrire directement dans vos props ne relance rien
-  const Video = useRef(video || null).current;
+  const found = useRef(undefined);
+  if (found.current === undefined) found.current = video === undefined ? detectPlayer() : video || null;
+  const Video = found.current;
   const value = useMemo(() => ({ client: c, controller, Video }), [c, controller, Video]);
   return h(Ctx.Provider, { value }, children, h(FullScreenHost), appOpen?.zone ? h(AppOpenAd, appOpen) : null);
 }

@@ -1,6 +1,8 @@
-// Lecteurs vidéo. Le SDK n'en impose aucun : vous passez le vôtre à <EasyAdProvider video={…}>.
+// Lecteurs vidéo. expo-video ou react-native-video, s'il est installé dans l'application, est branché tout seul ; sinon
+// passez le vôtre à <EasyAdProvider video={…}> (video={false} : jamais de vidéo).
 // Un lecteur est un composant qui reçoit { uri, start, end, muted, paused, contain, style, onReady, onEnd, onError }.
 import React, { useEffect, useRef } from 'react';
+import { UIManager } from 'react-native';
 
 const h = React.createElement;
 
@@ -41,4 +43,23 @@ export function expoVideo({ VideoView, useVideoPlayer }) {
     useEffect(() => { if (paused || ended.current) player.pause(); else player.play(); }, [player, paused]);
     return h(VideoView, { player, style, nativeControls: false, contentFit: contain ? 'contain' : 'cover' });
   };
+}
+
+/** react-native-video est-il vraiment dans l'application, et pas seulement dans node_modules ? */
+function hasRNVideo() {
+  try { return Boolean(UIManager.hasViewManagerConfig ? UIManager.hasViewManagerConfig('RCTVideo') : UIManager.getViewManagerConfig?.('RCTVideo')); } catch { return false; }
+}
+
+/** Lecteur déjà présent dans l'application, ou null. Chaque require est facultatif : un paquet absent ne gêne personne. */
+export function detectPlayer() {
+  try {
+    const m = require('expo-video');
+    if (m?.VideoView && m?.useVideoPlayer) return expoVideo(m);
+  } catch { /* pas installé */ }
+  try {
+    const m = require('react-native-video');
+    const Video = m?.default || m?.Video;
+    if (Video && hasRNVideo()) return reactNativeVideo(Video);
+  } catch { /* pas installé */ }
+  return null;
 }

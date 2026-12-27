@@ -1,7 +1,7 @@
 // Client de l'API revendeur EasyAd pour les applications mobiles : sans dépendance à React Native,
 // donc testable avec Node. Règle d'or : une panne d'EasyAd ne casse jamais l'application (null, jamais d'exception).
 
-export const VERSION = '1.4.1';
+export const VERSION = '1.4.2';
 
 /** Médias acceptés par un emplacement : au choix d'EasyAd, une image, une vidéo, ou tout sauf la vidéo. */
 export const MEDIA = ['any', 'image', 'video', 'no_video'];
