@@ -13,6 +13,9 @@ export function closeDelay(value) {
 /** Réglage donné dans le code, sinon celui de la zone, sinon une seule annonce ; deux au plus. */
 export const adsInRow = (option, ad) => ((option ?? ad?.adsInRow ?? 1) > 1 ? 2 : 1);
 
+/** Attend la deuxième annonce si elle est encore en route, sans jamais retarder l'affichage de plus de `ms`. */
+export const waitSecond = (pending, ms = 1500) => (pending ? Promise.race([Promise.resolve(pending).catch(() => {}), new Promise((r) => { setTimeout(r, ms); })]) : Promise.resolve());
+
 /**
  * Parmi les formes disponibles, celle qui remplit le mieux la place (largeur × hauteur) ; null si aucune n'est proche.
  * @param {{ url: string, width: number, height: number }[]} sources

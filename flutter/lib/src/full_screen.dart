@@ -108,11 +108,15 @@ class EasyAdFullScreen {
       _ad = ad;
       _second = null;
       _at = DateTime.now();
+      _loadingSecond = null;
       if (ad != null && (adsInRow ?? ad.adsInRow ?? 1) > 1) {
-        _loadingSecond = _fetch(ad).then((b) {
+        late final Future<void> pending;
+        pending = _fetch(ad).then((b) {
           // Une autre annonce, pour le même affichage ; sinon la première reste seule
           if (identical(_ad, ad) && b != null && (b.id == null || b.id != ad.id)) _second = b;
+          if (identical(_loadingSecond, pending)) _loadingSecond = null;
         });
+        _loadingSecond = pending;
       }
       return ad != null;
     });
@@ -137,11 +141,14 @@ class EasyAdFullScreen {
     }
     final nav = Navigator.maybeOf(context, rootNavigator: true);
     if (nav == null) return const EasyAdFullScreenResult(shown: false, reason: EasyAdNotShown.unavailable);
-    final ads = [_ad!, if (_second != null && !_second!.isExpired) _second!];
-    _ad = _second = null;
     _showing = true;
     var clicked = false;
     try {
+      // Zone réglée sur deux annonces : la deuxième peut être encore en route quand show() suit de près le chargement
+      final pending = _loadingSecond;
+      if (pending != null) await pending.timeout(const Duration(milliseconds: 1500), onTimeout: () {});
+      final ads = [_ad!, if (_second != null && !_second!.isExpired) _second!];
+      _ad = _second = null;
       await nav.push(PageRouteBuilder<void>(
         fullscreenDialog: true,
         transitionDuration: const Duration(milliseconds: 180),

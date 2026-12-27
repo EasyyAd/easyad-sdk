@@ -1,3 +1,9 @@
+## 1.4.1
+
+- Zone réglée sur deux annonces : si `show()` suit de près le chargement, la deuxième annonce est attendue (1,5 seconde au
+  plus) au lieu d'être oubliée.
+- Zones set to two ads in a row: `show()` now waits briefly for the second ad when it is still loading.
+
 ## 1.4.0
 
 - Plein écran : une vidéo peut passer en entier, avec le son (60 secondes au plus). La personne ferme après 5 secondes ;

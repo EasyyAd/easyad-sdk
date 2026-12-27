@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'ad.dart';
 
 /// Version du SDK (envoyée dans l'agent utilisateur).
-const String easyAdSdkVersion = '1.4.0';
+const String easyAdSdkVersion = '1.4.1';
 
 final RegExp _keyRe = RegExp(r'^pk_(test|live)_[A-Za-z0-9]{8,}$');
 final RegExp _appRe = RegExp(r'^ea-app-[a-z0-9]{20}$');

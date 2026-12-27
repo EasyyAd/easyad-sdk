@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, AppState, Image, Modal, Platform, Pressable, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { deviceLanguage, mediaFor, openAd, useEasyAdContext } from './context.js';
-import { adsInRow, AppOpenPolicy, closeDelay, closestSource, MAX_AGE_MS } from './fullscreen-logic.js';
+import { adsInRow, AppOpenPolicy, closeDelay, closestSource, MAX_AGE_MS, waitSecond } from './fullscreen-logic.js';
 import { Icon } from './icons.js';
 import { ViewTracker } from './visibility.js';
 
@@ -235,7 +235,8 @@ function useLoadedAd(zone, { media = 'any', language, country, city, adsInRow: r
 export function useFullScreenAd(zone, options = {}) {
   const { controller } = useEasyAdContext();
   const { preload = true, minIntervalSeconds = 30, closeAfter, theme, onViewed, onPress, language } = options;
-  const { state, setState, load, take } = useLoadedAd(zone, options);
+  const { state, setState, load, take, more } = useLoadedAd(zone, options);
+  const starting = useRef(false);
   const opts = useRef({});
   opts.current = { closeAfter, minIntervalSeconds, theme, onViewed, onPress, language };
 
@@ -244,6 +245,10 @@ export function useFullScreenAd(zone, options = {}) {
   const show = useCallback(async () => {
     const reason = controller.refusal(opts.current.minIntervalSeconds);
     if (reason) return { shown: false, clicked: false, reason };
+    // Zone réglée sur deux annonces : la deuxième peut être encore en route quand show() suit de près le chargement
+    if (starting.current) return { shown: false, clicked: false, reason: 'busy' };
+    starting.current = true;
+    try { await waitSecond(more()); } finally { starting.current = false; }
     const got = take();
     if (!got) {
       load();                                               // prête pour la prochaine fois
@@ -253,7 +258,7 @@ export function useFullScreenAd(zone, options = {}) {
     const res = await controller.present(got.ad, opts.current, got.next);
     if (preload) load();
     return res;
-  }, [controller, take, load, preload]);
+  }, [controller, take, load, more, preload]);
 
   return { ready: state === 'ready', loading: state === 'loading', load, show };
 }
@@ -283,8 +288,7 @@ export function useAppOpenAd(zone, options = {}) {
       const started = Date.now();
       const ok = await Promise.race([load(), new Promise((r) => { setTimeout(() => r(false), timeoutMs); })]);
       // Deuxième annonce de la zone : attendue une seconde au plus
-      const second = ok && more();
-      if (second) await Promise.race([second, new Promise((r) => { setTimeout(r, 1000); })]);
+      if (ok) await waitSecond(more(), 1000);
       // Trop tard, application quittée entre-temps, autre publicité à l'écran ou refus de l'application : on s'abstient
       if (!ok || stopped || Date.now() - started > timeoutMs + 1000 || AppState.currentState !== 'active') return;
       if (opts.current.canShow && !opts.current.canShow()) return;

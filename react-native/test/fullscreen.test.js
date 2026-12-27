@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EasyAdClient } from '../src/client.js';
-import { AppOpenPolicy, adsInRow, closeDelay, closestSource, FullScreenController } from '../src/fullscreen-logic.js';
+import { AppOpenPolicy, adsInRow, closeDelay, closestSource, FullScreenController, waitSecond } from '../src/fullscreen-logic.js';
 
 const memory = () => { const m = new Map(); return { getItem: async (k) => m.get(k) ?? null, setItem: async (k, v) => { m.set(k, v); }, m }; };
 const clock = (t = 1_000_000) => { const now = () => now.t; now.t = t; return now; };
@@ -111,4 +111,15 @@ test('formes : la vidéo la plus proche de l\'écran, le son prévu, et la vue a
   assert.equal(closestSource(ad.video.sources, 844, 390), null);                 // aucune forme large : la vidéo d'origine
   await c.markViewed(ad, { shown: 'image' });
   assert.equal(calls.at(-1).body.shown, 'image');
+});
+
+test('deuxième annonce encore en route : attendue, jamais plus longtemps que prévu, et une panne ne bloque rien', async () => {
+  let b = null;
+  await waitSecond(new Promise((r) => { setTimeout(() => { b = 'ok'; r(); }, 30); }));
+  assert.equal(b, 'ok');
+  const t0 = Date.now();
+  await waitSecond(new Promise(() => {}), 60);
+  assert.ok(Date.now() - t0 < 500);
+  await waitSecond(Promise.reject(new Error('réseau')));
+  await waitSecond(undefined);
 });

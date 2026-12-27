@@ -119,6 +119,36 @@ void main() {
     expect(find.text('Jeu'), findsOneWidget);
   });
 
+  testWidgets('show() juste après le chargement : la deuxième annonce, encore en route, est attendue ; une seule si la zone dit une', (t) async {
+    await host(t);
+    extra = {'id': null, 'settings': {'ads_count': 2, 'close_after_seconds': 0}};
+    final ad = EasyAdFullScreen(zone: 'inter', client: client(), language: 'fr', preload: false);
+    ad.load().then((_) => ad.show(ctx));                       // aucun temps entre les deux
+    for (var i = 0; i < 6; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Annonce 1 sur 2'), findsOneWidget);
+    await t.tap(closeButton);
+    await t.pump();
+    await t.tap(closeButton);
+    await t.pumpAndSettle();
+    expect(find.text('Jeu'), findsOneWidget);
+
+    EasyAdFullScreen.reset();
+    calls.clear();
+    extra = {'id': null, 'settings': {'ads_count': 1, 'close_after_seconds': 0}};
+    final one = EasyAdFullScreen(zone: 'inter', client: client(), language: 'fr', preload: false);
+    await one.load();
+    one.show(ctx);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('sur 2'), findsNothing);
+    expect(calls.where((r) => r.url.path.endsWith('/ads')), hasLength(1));
+    await t.tap(closeButton);
+    await t.pumpAndSettle();
+    expect(find.text('Jeu'), findsOneWidget);
+  });
+
   test('média, tailles, vidéo et visuel', () async {
     extra = {
       'video': {'url': 'https://cdn/v.mp4', 'gif': false, 'start': 2.5, 'end': 12},
