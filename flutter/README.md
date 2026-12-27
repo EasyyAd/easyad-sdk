@@ -67,10 +67,16 @@ const EasyAdView(zone: 'feed');                                   // native : im
 const EasyAdView(zone: 'footer', variant: EasyAdVariant.banner);  // bandeau compact
 ```
 
+### Ville
+
+Si votre application connaît la ville de la personne (compte, livraison…), donnez-la avec `city: 'Bouaké'` : les annonces de sa
+ville passent en priorité. Sinon, EasyAd se sert de sa connexion.
+
 ### Vidéo
 
 Rien à ajouter : une annonce native montre la vidéo de l'annonceur quand il y en a une. Elle démarre sans le son, avec un
-bouton pour l'activer. Pour utiliser votre propre lecteur : `EasyAdVideoPlayer.builder = (context, request) => …`.
+bouton pour l'activer. En plein écran, une vidéo peut passer en entier avec le son (60 secondes au plus) : la personne ferme après
+5 secondes, sinon la vidéo continue avec le bouton de l'annonceur. Pour utiliser votre propre lecteur : `EasyAdVideoPlayer.builder = (context, request) => …`.
 
 ### Plein écran, quand vous l'appelez
 

@@ -1,3 +1,14 @@
+## 1.4.0
+
+- Plein écran : une vidéo peut passer en entier, avec le son (60 secondes au plus). La personne ferme après 5 secondes ;
+  sinon la vidéo continue, avec le bouton de l'annonceur. Un bouton coupe le son.
+- La vidéo ou l'image à la forme de l'écran est choisie toute seule (9:16, 16:9, 1:1) : `EasyAdVideo.sources`,
+  `EasyAdAd.imageSources`. En hauteur, elle prend tout l'écran.
+- Commandes du plein écran : icône du son (actif ou coupé) ; « Fermer » et sa croix, puis le texte se replie.
+- `city` : la ville de la personne, si votre application la connaît.
+- Une vidéo illisible laisse sa place à l'image, et la vue est comptée au prix de l'image.
+- Full-screen videos can play in full with sound; the best shape for the screen is picked automatically; `city` option.
+
 ## 1.3.0
 
 - Rotation : le délai vient d'EasyAd (40 à 60 s selon l'annonce) et ne compte que le temps passé à l'écran.

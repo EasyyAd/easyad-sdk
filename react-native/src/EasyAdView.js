@@ -3,9 +3,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppState, Dimensions, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { EasyAdClient } from './client.js';
 import { Ctx, deviceLanguage, mediaFor, openAd, useEasyAdContext } from './context.js';
-import { FullScreenController } from './fullscreen-logic.js';
+import { closestSource, FullScreenController } from './fullscreen-logic.js';
 import { AppOpenAd, FullScreenHost } from './FullScreenAd.js';
 import { MIN_RATIO, Rotation, rotationOff, ViewTracker, visibleRatio } from './visibility.js';
+import { Icon } from './icons.js';
 
 const h = React.createElement;
 
@@ -40,7 +41,7 @@ export function EasyAdProvider({ appId, packageName, testMode, publicKey, subId,
  * Pour afficher l'annonce avec votre propre design : utilisez ce crochet, posez viewRef sur votre conteneur
  * et appelez open() au toucher.
  */
-export function useEasyAd(zone, { refreshSeconds, language, country, exclude, enabled = true, active: onScreen = true, media = 'any', sizes } = {}) {
+export function useEasyAd(zone, { refreshSeconds, language, country, city, exclude, enabled = true, active: onScreen = true, media = 'any', sizes } = {}) {
   const { client, Video } = useEasyAdContext();
   const [ad, setAd] = useState(null);
   const [state, setState] = useState('loading');          // loading | ready | empty
@@ -51,9 +52,9 @@ export function useEasyAd(zone, { refreshSeconds, language, country, exclude, en
   const turn = useRef(0);                                 // une réponse arrivée trop tard est ignorée
 
   const ask = useCallback((more) => client.fetchAd({
-    zone, language: language || deviceLanguage(), country, sizes, media: mediaFor(media, Boolean(Video), client), ...more,
+    zone, language: language || deviceLanguage(), country, city, sizes, media: mediaFor(media, Boolean(Video), client), ...more,
     exclude: [...(more?.exclude || []), ...(exclude || [])],
-  }), [client, zone, language, country, exclude && exclude.join(','), media, sizes && sizes.join(','), Video]);
+  }), [client, zone, language, country, city, exclude && exclude.join(','), media, sizes && sizes.join(','), Video]);
 
   const load = useCallback(async () => {
     const mine = ++turn.current;
@@ -131,7 +132,7 @@ const DEFAULT_THEME = {
 
 /** Vidéo dans la page : muette, jouée seulement au premier plan, remplacée par l'image si elle ne se lit pas. */
 function InlineMedia({ ad, style }) {
-  const { Video } = useEasyAdContext();
+  const { client, Video } = useEasyAdContext();
   const [failed, setFailed] = useState(false);
   const [active, setActive] = useState(true);
   const [muted, setMuted] = useState(true);
@@ -141,11 +142,11 @@ function InlineMedia({ ad, style }) {
   }, []);
   if (ad.video && !ad.video.gif && Video && !failed) {
     return h(View, { style },
-      h(Video, { uri: ad.video.url, start: ad.video.start, end: ad.video.end, muted, paused: !active, contain: false, style: StyleSheet.absoluteFill, onError: () => setFailed(true) }),
+      h(Video, { uri: closestSource(ad.video.sources, 1.91, 1)?.url || ad.video.url, start: ad.video.start, end: ad.video.end, muted, paused: !active, contain: false, style: StyleSheet.absoluteFill, onError: () => { client.videoFailed(ad); setFailed(true); } }),
       h(Pressable, { onPress: () => setMuted((m) => !m), style: s.sound, hitSlop: 8, accessibilityRole: 'button', accessibilityState: { selected: !muted }, accessibilityLabel: 'Son / Sound', testID: 'easyad-sound' },
-        h(Text, { style: s.soundText }, muted ? '🔇' : '🔊')));
+        h(Icon, { name: muted ? 'soundOff' : 'soundOn', size: 18 })));
   }
-  const uri = ad.video?.gif ? ad.video.url : ad.imageUrl;
+  const uri = ad.video?.gif ? ad.video.url : closestSource(ad.imageSources, 1.91, 1)?.url || ad.imageUrl;
   return uri ? h(Image, { source: { uri }, style, resizeMode: 'cover' }) : null;
 }
 
@@ -163,8 +164,8 @@ function fit(creative) {
  *           l'annonceur a préparé un visuel à l'une d'elles, il est montré tel quel.
  * Sans annonce, rien n'est affiché (pas de cadre vide), sauf si vous passez placeholder.
  */
-export function EasyAdView({ zone, variant = 'native', theme, style, refreshSeconds, active, language, country, media, sizes, placeholder = null, onAdLoaded, onNoFill, onPress, testID }) {
-  const { ad, state, viewRef, open } = useEasyAd(zone, { refreshSeconds, active, language, country, sizes, media: media || (variant === 'banner' ? 'no_video' : 'any') });
+export function EasyAdView({ zone, variant = 'native', theme, style, refreshSeconds, active, language, country, city, media, sizes, placeholder = null, onAdLoaded, onNoFill, onPress, testID }) {
+  const { ad, state, viewRef, open } = useEasyAd(zone, { refreshSeconds, active, language, country, city, sizes, media: media || (variant === 'banner' ? 'no_video' : 'any') });
   const t = { ...DEFAULT_THEME, ...(theme || {}) };
 
   useEffect(() => {
@@ -208,7 +209,6 @@ const s = StyleSheet.create({
   thumb: { width: 48, height: 48 },
   image: { width: '100%', aspectRatio: 1.91, overflow: 'hidden', backgroundColor: '#0B1220' },
   sound: { position: 'absolute', right: 8, bottom: 8, width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(11,18,32,0.6)' },
-  soundText: { fontSize: 15, color: '#FFFFFF' },
   pad: { padding: 12 },
   label: { fontSize: 11, fontWeight: '600', marginBottom: 2 },
   title: { fontSize: 15, fontWeight: '700' },

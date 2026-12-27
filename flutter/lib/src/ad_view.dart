@@ -63,6 +63,7 @@ class EasyAdView extends StatefulWidget {
     this.refresh,
     this.language,
     this.country,
+    this.city,
     this.placeholder,
     this.builder,
     this.client,
@@ -89,6 +90,9 @@ class EasyAdView extends StatefulWidget {
   /// Langue des annonces : par défaut celle de l'appareil.
   final String? language;
   final String? country;
+
+  /// Ville de la personne, si votre application la connaît (« Bouaké ») : les annonces de sa ville passent en priorité.
+  final String? city;
   final Widget? placeholder;
 
   /// Votre propre design : reçoit l'annonce et la fonction à appeler au toucher.
@@ -164,7 +168,7 @@ class _EasyAdViewState extends State<EasyAdView> with WidgetsBindingObserver {
     // Votre propre design ne montre une vidéo que si vous la demandez : l'annonceur ne paie pas un clip jamais affiché
     final media = widget.media ?? (widget.variant == EasyAdVariant.banner || widget.builder != null ? EasyAdMedia.noVideo : EasyAdMedia.any);
     return _client.fetchAd(
-        zone: widget.zone, language: widget.language ?? easyAdLanguage(context), country: widget.country, media: media, sizes: widget.sizes, rotation: rotation, exclude: exclude);
+        zone: widget.zone, language: widget.language ?? easyAdLanguage(context), country: widget.country, city: widget.city, media: media, sizes: widget.sizes, rotation: rotation, exclude: exclude);
   }
 
   Future<void> _load() async {
@@ -240,7 +244,7 @@ class _EasyAdViewState extends State<EasyAdView> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final ad = _ad;
     if (ad == null) return _empty ? (widget.placeholder ?? const SizedBox.shrink()) : const SizedBox.shrink();
-    final child = widget.builder != null ? widget.builder!(context, EasyAdSlot(ad, _open)) : _DefaultAd(ad: ad, variant: widget.variant, style: widget.style, onTap: _open, active: _active);
+    final child = widget.builder != null ? widget.builder!(context, EasyAdSlot(ad, _open)) : _DefaultAd(ad: ad, variant: widget.variant, style: widget.style, onTap: _open, active: _active, onVideoFailed: () => _client.videoFailed(ad));
     return VisibilityDetector(
       key: _detectorKey,
       onVisibilityChanged: (info) {
@@ -253,8 +257,9 @@ class _EasyAdViewState extends State<EasyAdView> with WidgetsBindingObserver {
 }
 
 class _DefaultAd extends StatelessWidget {
-  const _DefaultAd({required this.ad, required this.variant, required this.style, required this.onTap, required this.active});
+  const _DefaultAd({required this.ad, required this.variant, required this.style, required this.onTap, required this.active, required this.onVideoFailed});
   final bool active;
+  final VoidCallback onVideoFailed;
   final EasyAdAd ad;
   final EasyAdVariant variant;
   final EasyAdStyle style;
@@ -317,7 +322,7 @@ class _DefaultAd extends StatelessWidget {
       );
     } else {
       body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        if (ad.imageUrl != null || ad.video != null) AspectRatio(aspectRatio: 1.91, child: _InlineMedia(key: ValueKey(ad.token), ad: ad, active: active, empty: border)),
+        if (ad.imageUrl != null || ad.video != null) AspectRatio(aspectRatio: 1.91, child: _InlineMedia(key: ValueKey(ad.token), ad: ad, active: active, empty: border, onFailed: onVideoFailed)),
         Padding(
           padding: const EdgeInsets.all(12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -344,10 +349,11 @@ class _DefaultAd extends StatelessWidget {
 
 /// Image ou vidéo dans la page. La vidéo démarre sans le son et laisse la place à l'image si elle ne se lit pas.
 class _InlineMedia extends StatefulWidget {
-  const _InlineMedia({super.key, required this.ad, required this.active, required this.empty});
+  const _InlineMedia({super.key, required this.ad, required this.active, required this.empty, required this.onFailed});
   final EasyAdAd ad;
   final bool active;
   final Color empty;
+  final VoidCallback onFailed;
 
   @override
   State<_InlineMedia> createState() => _InlineMediaState();
@@ -363,7 +369,10 @@ class _InlineMediaState extends State<_InlineMedia> {
       return Stack(fit: StackFit.expand, children: [
         EasyAdVideoPlayer.create(
           context,
-          EasyAdVideoRequest(url: v.url, start: v.start, end: v.end, muted: _muted, paused: !widget.active, fit: BoxFit.cover, onError: () => setState(() => _failed = true)),
+          EasyAdVideoRequest(url: EasyAdSource.closest(v.sources, 1.91)?.url ?? v.url, start: v.start, end: v.end, muted: _muted, paused: !widget.active, fit: BoxFit.cover, onError: () {
+            widget.onFailed();
+            setState(() => _failed = true);
+          }),
         ),
         PositionedDirectional(
           end: 4,
@@ -377,7 +386,7 @@ class _InlineMediaState extends State<_InlineMedia> {
         ),
       ]);
     }
-    final url = v?.gif == true ? v!.url : widget.ad.imageUrl;
+    final url = v?.gif == true ? v!.url : (EasyAdSource.closest(widget.ad.imageSources, 1.91)?.url ?? widget.ad.imageUrl);
     return url == null ? ColoredBox(color: widget.empty) : Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => ColoredBox(color: widget.empty));
   }
 }

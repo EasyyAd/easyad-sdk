@@ -1,7 +1,7 @@
 // Client de l'API revendeur EasyAd pour les applications mobiles : sans dépendance à React Native,
 // donc testable avec Node. Règle d'or : une panne d'EasyAd ne casse jamais l'application (null, jamais d'exception).
 
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 
 /** Médias acceptés par un emplacement : au choix d'EasyAd, une image, une vidéo, ou tout sauf la vidéo. */
 export const MEDIA = ['any', 'image', 'video', 'no_video'];
@@ -42,6 +42,11 @@ function plainText(s, links) {
   return t;
 }
 
+/** La même image ou vidéo à d'autres formes : [{ url, ratio, width, height }]. */
+const sources = (list) => (Array.isArray(list) ? list : [])
+  .filter((s) => s && https(s.url) && s.w > 0 && s.h > 0).slice(0, 8)
+  .map((s) => ({ url: s.url, ratio: String(s.ratio || ''), width: s.w, height: s.h }));
+
 function shapeAd(raw, test) {
   if (!raw || typeof raw !== 'object' || typeof raw.token !== 'string' || typeof raw.click_url !== 'string') return null;
   if (!/^https:\/\//.test(raw.click_url)) return null;
@@ -55,7 +60,10 @@ function shapeAd(raw, test) {
     imageUrl: https(raw.image_url),
     // Vidéo de l'annonceur (ou GIF), avec l'extrait à jouer quand il en a choisi un
     video: raw.video && https(raw.video.url)
-      ? { url: raw.video.url, gif: Boolean(raw.video.gif), start: seconds(raw.video.start), end: seconds(raw.video.end) } : null,
+      ? { url: raw.video.url, gif: Boolean(raw.video.gif), start: seconds(raw.video.start), end: seconds(raw.video.end),
+        // sound : vidéo entière en plein écran, prévue avec le son
+        sound: raw.video.sound === true, sources: sources(raw.video.sources) } : null,
+    imageSources: sources(raw.image_sources),
     // Visuel fait par l'annonceur à une taille exacte (option « sizes ») : à montrer tel quel
     creative: raw.creative && https(raw.creative.url) && raw.creative.w > 0 && raw.creative.h > 0
       ? { url: raw.creative.url, width: raw.creative.w, height: raw.creative.h } : null,
@@ -116,6 +124,7 @@ export class EasyAdClient {
     this._visitor = null;
     this._pausedUntil = 0;
     this._viewed = new Set();
+    this._noVideo = new Set();
     /** Vrai entre un clic sur une annonce et le retour dans l'application (pas de publicité d'ouverture à ce moment-là). */
     this.leftForAd = false;
   }
@@ -180,6 +189,7 @@ export class EasyAdClient {
    * @param {string} o.zone           clé de l'emplacement (créé dans votre espace EasyAd)
    * @param {string} [o.language]     langue de l'appareil (fr, en-GB…)
    * @param {string} [o.country]      pays (code à 2 lettres), si vous le connaissez
+   * @param {string} [o.city]         ville de la personne, si votre application la connaît (« Bouaké »)
    * @param {string[]} [o.exclude]    annonces déjà à l'écran, pour éviter les doublons
    * @param {string} [o.media]        « any » (par défaut), « image », « video » ou « no_video »
    * @param {string[]} [o.sizes]      tailles de bannière acceptées, par préférence (['320x50'])
@@ -198,6 +208,7 @@ export class EasyAdClient {
           visitor: await this.visitorId(),
           language: normalizeLanguage(o.language),
           country: o.country && /^[A-Za-z]{2}$/.test(o.country) ? o.country.toUpperCase() : undefined,
+          city: typeof o.city === 'string' && o.city.trim() ? o.city.trim().slice(0, 80) : undefined,
           rotation: o.rotation ? 1 : undefined,
           exclude: Array.isArray(o.exclude) && o.exclude.length ? o.exclude.filter(Boolean).slice(0, 20).join(',') : undefined,
           media: MEDIA.includes(o.media) ? o.media : 'any',
@@ -217,16 +228,21 @@ export class EasyAdClient {
     }
   }
 
+  /** La vidéo de cette annonce n'a pas pu être lue : sa vue sera comptée au prix de l'image. */
+  videoFailed(ad) { if (ad?.token) this._noVideo.add(ad.token); }
+
   /**
    * L'annonce a été vue (au moins la moitié à l'écran pendant une seconde) : la vue compte, une seule fois.
    * Le composant EasyAdView s'en charge ; appelez-la vous-même seulement avec votre propre affichage.
+   * shown: 'image' : la vidéo n'a pas pu être lue et l'image l'a remplacée ; l'annonceur paie alors le prix de l'image.
    */
-  async markViewed(adOrToken) {
+  async markViewed(adOrToken, { shown } = {}) {
     const token = typeof adOrToken === 'string' ? adOrToken : adOrToken?.token;
+    if (this._noVideo.has(token)) shown = 'image';
     if (!token || this._viewed.has(token)) return false;
     this._viewed.add(token);
     try {
-      const data = await this._call('POST', `${this._space}/views`, { body: { token } });
+      const data = await this._call('POST', `${this._space}/views`, { body: { token, ...(shown === 'image' || shown === 'video' ? { shown } : {}) } });
       return Boolean(data.counted);
     } catch (e) {
       this._viewed.delete(token);

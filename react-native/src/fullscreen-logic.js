@@ -13,6 +13,21 @@ export function closeDelay(value) {
 /** Réglage donné dans le code, sinon celui de la zone, sinon une seule annonce ; deux au plus. */
 export const adsInRow = (option, ad) => ((option ?? ad?.adsInRow ?? 1) > 1 ? 2 : 1);
 
+/**
+ * Parmi les formes disponibles, celle qui remplit le mieux la place (largeur × hauteur) ; null si aucune n'est proche.
+ * @param {{ url: string, width: number, height: number }[]} sources
+ */
+export function closestSource(sources, width, height) {
+  if (!(width > 0 && height > 0)) return null;
+  let best = null;
+  let gap = 0.35;
+  for (const s of sources || []) {
+    const d = Math.abs(Math.log(s.width / s.height) - Math.log(width / height));
+    if (d < gap) { gap = d; best = s; }
+  }
+  return best;
+}
+
 /** Une seule publicité plein écran à la fois, et jamais deux coup sur coup. */
 export class FullScreenController {
   constructor({ now = () => Date.now() } = {}) {

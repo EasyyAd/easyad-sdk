@@ -8,6 +8,8 @@ export const DEFAULT_BASE_URL: string;
 export type Media = 'any' | 'image' | 'video' | 'no_video';
 export const MEDIA: Media[];
 
+export interface MediaSource { url: string; ratio: string; width: number; height: number }
+
 export interface EasyAdAd {
   id: string | null;
   token: string;
@@ -18,7 +20,13 @@ export interface EasyAdAd {
   body: string;
   imageUrl: string | null;
   /** Vidéo ou GIF ; start et end (secondes) : l'extrait choisi par l'annonceur. */
-  video: { url: string; gif: boolean; start: number | null; end: number | null } | null;
+  video: { url: string; gif: boolean; start: number | null; end: number | null;
+    /** true : vidéo entière en plein écran, prévue avec le son. */
+    sound: boolean;
+    /** La même vidéo à d'autres formes (9:16, 16:9, 1:1). */
+    sources: MediaSource[] } | null;
+  /** La même image à d'autres formes (9:16, 16:9, 1:1, 4:5) ; vide si l'annonceur n'en a pas. */
+  imageSources: MediaSource[];
   /** Visuel de l'annonceur à une taille exacte (option sizes), à montrer tel quel. */
   creative: { url: string; width: number; height: number } | null;
   /** Application promue, d'après sa fiche Google Play ou App Store. */
@@ -64,6 +72,8 @@ export interface FetchOptions {
   zone: string;
   language?: string;
   country?: string;
+  /** Ville de la personne, si votre application la connaît (« Bouaké ») : les annonces de sa ville passent en priorité. */
+  city?: string;
   exclude?: string[];
   media?: Media;
   /** Tailles de bannière acceptées, par préférence : ['320x50', '300x250']. */
@@ -77,7 +87,10 @@ export class EasyAdClient {
   constructor(options: ClientOptions);
   readonly isTest: boolean;
   fetchAd(options: FetchOptions): Promise<EasyAdAd | null>;
-  markViewed(ad: EasyAdAd | string): Promise<boolean>;
+  /** shown: 'image' quand la vidéo n'a pas pu être lue et que l'image l'a remplacée. */
+  markViewed(ad: EasyAdAd | string, options?: { shown?: 'image' | 'video' }): Promise<boolean>;
+  /** La vidéo n'a pas pu être lue : la vue sera comptée au prix de l'image. Le SDK le fait seul. */
+  videoFailed(ad: EasyAdAd): void;
   visitorId(): Promise<string>;
   health(): Promise<boolean>;
 }
@@ -102,7 +115,7 @@ export interface ProviderProps extends Partial<ClientOptions> {
 export function EasyAdProvider(props: ProviderProps): JSX.Element;
 export function useEasyAdClient(): EasyAdClient;
 
-export interface UseEasyAdOptions { refreshSeconds?: number | false; active?: boolean; language?: string; country?: string; exclude?: string[]; enabled?: boolean; media?: Media; sizes?: string[] }
+export interface UseEasyAdOptions { refreshSeconds?: number | false; active?: boolean; language?: string; country?: string; city?: string; exclude?: string[]; enabled?: boolean; media?: Media; sizes?: string[] }
 export function useEasyAd(zone: string, options?: UseEasyAdOptions): {
   ad: EasyAdAd | null;
   state: 'loading' | 'ready' | 'empty';
@@ -128,6 +141,8 @@ export interface EasyAdViewProps {
   active?: boolean;
   language?: string;
   country?: string;
+  /** Ville de la personne, si votre application la connaît (« Bouaké ») : les annonces de sa ville passent en priorité. */
+  city?: string;
   placeholder?: ReactNode;
   onAdLoaded?: (ad: EasyAdAd) => void;
   onNoFill?: () => void;
@@ -153,6 +168,8 @@ export interface FullScreenOptions {
   theme?: Pick<Theme, 'accent' | 'accentText'>;
   language?: string;
   country?: string;
+  /** Ville de la personne, si votre application la connaît (« Bouaké ») : les annonces de sa ville passent en priorité. */
+  city?: string;
   onViewed?: (ad: EasyAdAd) => void;
   onPress?: (ad: EasyAdAd) => void;
 }

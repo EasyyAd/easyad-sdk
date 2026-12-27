@@ -208,6 +208,45 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('vidéo entière : forme de l\'écran, son actif, elle continue après le délai, échec au prix de l\'image', (t) async {
+    t.view.physicalSize = const Size(1080, 2160);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    extra = {
+      'image_sources': [{'url': 'https://cdn/i916.jpg', 'ratio': '9:16', 'w': 1080, 'h': 1920}],
+      'video': {'url': 'https://cdn/v.mp4', 'gif': false, 'start': 0, 'end': 45, 'sound': true, 'sources': [{'url': 'https://cdn/v916.mp4', 'ratio': '9:16', 'w': 720, 'h': 1280}, {'url': 'http://non', 'ratio': '1:1', 'w': 1, 'h': 1}]},
+    };
+    EasyAdVideoRequest? v;
+    EasyAdVideoPlayer.builder = (_, r) {
+      v = r;
+      return const Text('VIDEO');
+    };
+    await host(t);
+    final c = client();
+    final ad = EasyAdFullScreen(zone: 'inter', client: c, closeAfter: const Duration(seconds: 1), city: ' Bouaké ');
+    await ad.load();
+    expect(calls.last.url.queryParameters['city'], 'Bouaké');
+    ad.show(ctx);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 200));
+    expect(v!.url, 'https://cdn/v916.mp4');
+    expect(v!.muted, isFalse);
+    for (var i = 0; i < 5; i++) {
+      await t.pump(const Duration(milliseconds: 250));
+    }
+    expect(v!.paused, isFalse);
+    expect(find.text('VIDEO'), findsOneWidget);
+    expect(find.byKey(const Key('easyad-cta')), findsOneWidget);
+    v!.onError!();
+    for (var i = 0; i < 6; i++) {
+      await t.pump(const Duration(milliseconds: 250));
+    }
+    expect(t.takeException(), isNull);
+    await t.tap(closeButton);
+    await t.pumpAndSettle();
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('dans la page : vidéo native, bandeau sans vidéo, visuel de bannière', (t) async {
     extra = {'video': {'url': 'https://cdn/v.mp4', 'gif': false}};
     EasyAdVideoRequest? v;

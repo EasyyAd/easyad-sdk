@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 /// Contenu demandé pour un emplacement : au choix d'EasyAd, une image, une vidéo, ou tout sauf la vidéo.
 enum EasyAdMedia {
   any('any'),
@@ -9,17 +11,50 @@ enum EasyAdMedia {
   final String value;
 }
 
+/// La même image ou vidéo à une autre forme : 9:16, 16:9, 1:1 ou 4:5.
+class EasyAdSource {
+  const EasyAdSource({required this.url, required this.ratio, required this.width, required this.height});
+  final String url, ratio;
+  final double width, height;
+
+  static List<EasyAdSource> listFrom(Object? raw) => [
+        if (raw is List)
+          for (final s in raw.take(8))
+            if (s is Map && s['url'] is String && (s['url'] as String).startsWith('https://') && s['w'] is num && s['h'] is num && (s['w'] as num) > 0 && (s['h'] as num) > 0)
+              EasyAdSource(url: s['url'] as String, ratio: '${s['ratio'] ?? ''}', width: (s['w'] as num).toDouble(), height: (s['h'] as num).toDouble()),
+      ];
+
+  /// Celle qui remplit le mieux une place de cette forme (largeur / hauteur) ; null si aucune n'est proche.
+  static EasyAdSource? closest(List<EasyAdSource> sources, double aspectRatio) {
+    if (!(aspectRatio > 0) || !aspectRatio.isFinite) return null;
+    EasyAdSource? best;
+    var gap = 0.35;
+    for (final s in sources) {
+      final d = (math.log(s.width / s.height) - math.log(aspectRatio)).abs();
+      if (d < gap) {
+        gap = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+}
+
 /// Vidéo (ou GIF) d'une annonce, avec l'extrait choisi par l'annonceur.
 class EasyAdVideo {
-  const EasyAdVideo({required this.url, required this.gif, this.start, this.end});
+  const EasyAdVideo({required this.url, required this.gif, this.start, this.end, this.sound = false, this.sources = const []});
   final String url;
   final bool gif;
   final Duration? start, end;
 
+  /// Vidéo entière en plein écran, prévue avec le son.
+  final bool sound;
+  final List<EasyAdSource> sources;
+
   static EasyAdVideo? fromJson(Object? raw) {
     if (raw is! Map || raw['url'] is! String || !(raw['url'] as String).startsWith('https://')) return null;
     Duration? at(Object? v) => v is num && v >= 0 ? Duration(milliseconds: (v * 1000).round()) : null;
-    return EasyAdVideo(url: raw['url'] as String, gif: raw['gif'] == true, start: at(raw['start']), end: at(raw['end']));
+    return EasyAdVideo(url: raw['url'] as String, gif: raw['gif'] == true, start: at(raw['start']), end: at(raw['end']), sound: raw['sound'] == true, sources: EasyAdSource.listFrom(raw['sources']));
   }
 }
 
@@ -85,7 +120,11 @@ class EasyAdAd {
     this.adsInRow,
     this.closeAfter,
     this.refresh,
+    this.imageSources = const [],
   });
+
+  /// La même image à d'autres formes ; vide si l'annonceur n'en a pas.
+  final List<EasyAdSource> imageSources;
 
   /// Temps à l'écran avant l'annonce suivante, choisi par EasyAd (null : pas de rotation).
   final Duration? refresh;
@@ -160,6 +199,7 @@ class EasyAdAd {
       cta: (raw['cta'] as String?)?.trim().isNotEmpty == true ? raw['cta'] as String : null,
       clickUrl: click,
       expiresAt: exp ?? DateTime.now().add(const Duration(minutes: 30)),
+      imageSources: EasyAdSource.listFrom(raw['image_sources']),
       video: EasyAdVideo.fromJson(raw['video']),
       creative: EasyAdCreative.fromJson(raw['creative']),
       app: EasyAdApp.fromJson(raw['app']),

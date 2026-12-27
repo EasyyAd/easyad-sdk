@@ -91,7 +91,9 @@ const video = expoVideo({ VideoView, useVideoPlayer });
 <EasyAdProvider appId="ea-app-…" packageName="com.exemple.app" storage={AsyncStorage} video={video}>
 ```
 
-Les vidéos démarrent sans le son, avec un bouton pour l'activer. Sans lecteur, aucune vidéo n'est demandée : vous
+En plein écran, une vidéo peut passer en entier avec le son (60 secondes au plus) : la personne ferme après 5 secondes, sinon la
+vidéo continue avec le bouton de l'annonceur. Le mode silencieux du téléphone est respecté et un bouton coupe le son. Dans
+`EasyAdView`, les vidéos démarrent sans le son. Sans lecteur, aucune vidéo n'est demandée : vous
 recevez des annonces avec image.
 
 ### Plein écran, quand vous l'appelez
@@ -162,6 +164,7 @@ Posez `viewRef` sur le conteneur : c'est ce qui permet de compter la vue.
 | `zone` | Clé de l'emplacement (obligatoire) |
 | `variant` | `"native"` (par défaut) ou `"banner"` |
 | `media` | `"any"`, `"image"`, `"video"` ou `"no_video"` |
+| `city` | ville de la personne, si votre application la connaît (ex. `"Bouaké"`) ; sinon EasyAd se sert de sa connexion |
 | `sizes` | Tailles acceptées, ex. `['320x50']` : le visuel préparé par l'annonceur est montré tel quel |
 | `theme` | `{ background, text, muted, accent, accentText, border, radius }` |
 | `refreshSeconds` | Par défaut, le délai choisi par EasyAd (40 à 60 s). Un nombre plus grand l'allonge, `0` coupe la rotation |

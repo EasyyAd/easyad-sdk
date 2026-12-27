@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'ad.dart';
 
 /// Version du SDK (envoyée dans l'agent utilisateur).
-const String easyAdSdkVersion = '1.3.0';
+const String easyAdSdkVersion = '1.4.0';
 
 final RegExp _keyRe = RegExp(r'^pk_(test|live)_[A-Za-z0-9]{8,}$');
 final RegExp _appRe = RegExp(r'^ea-app-[a-z0-9]{20}$');
@@ -119,7 +119,10 @@ class EasyAdClient {
 
   String? _visitor;
   DateTime _pausedUntil = DateTime.fromMillisecondsSinceEpoch(0);
-  final Set<String> _viewed = {};
+  final Set<String> _viewed = {}, _noVideo = {};
+
+  /// La vidéo de cette annonce n'a pas pu être lue : sa vue sera comptée au prix de l'image. Le SDK le fait seul.
+  void videoFailed(EasyAdAd ad) => _noVideo.add(ad.token);
 
   bool get isTest => testMode || (publicKey?.startsWith('pk_test_') ?? false);
 
@@ -190,8 +193,9 @@ class EasyAdClient {
   String get _space => appId != null ? '/app' : '/reseller';
 
   /// Demande une annonce pour un emplacement ([zone] : la clé de la zone, créée dans votre espace EasyAd).
+  /// [city] : la ville de la personne, si votre application la connaît (« Bouaké »).
   /// Renvoie null quand il n'y en a pas, ou en cas de problème.
-  Future<EasyAdAd?> fetchAd({required String zone, String? language, String? country, List<String> exclude = const [], bool rotation = false, String? subId, EasyAdMedia media = EasyAdMedia.any, List<String> sizes = const []}) async {
+  Future<EasyAdAd?> fetchAd({required String zone, String? language, String? country, String? city, List<String> exclude = const [], bool rotation = false, String? subId, EasyAdMedia media = EasyAdMedia.any, List<String> sizes = const []}) async {
     try {
       if (zone.isEmpty) throw ArgumentError('EasyAd : zone manquante.');
       if (DateTime.now().isBefore(_pausedUntil)) return null;
@@ -203,6 +207,7 @@ class EasyAdClient {
         'visitor': await visitorId(),
         'language': normalizeLanguage(language),
         'country': country != null && RegExp(r'^[A-Za-z]{2}$').hasMatch(country) ? country.toUpperCase() : null,
+        'city': city == null || city.trim().isEmpty ? null : (city.trim().length > 80 ? city.trim().substring(0, 80) : city.trim()),
         if (rotation) 'rotation': '1',
         'exclude': exclude.where((e) => e.isNotEmpty).take(20).join(','),
         'media': media.value,
@@ -227,7 +232,7 @@ class EasyAdClient {
     if (_viewed.contains(ad.token)) return false;
     _viewed.add(ad.token);
     try {
-      final data = await _call('POST', '$_space/views', body: {'token': ad.token});
+      final data = await _call('POST', '$_space/views', body: {'token': ad.token, if (_noVideo.contains(ad.token)) 'shown': 'image'});
       return data['counted'] == true;
     } catch (e) {
       _viewed.remove(ad.token);

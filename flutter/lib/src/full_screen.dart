@@ -42,6 +42,7 @@ class EasyAdFullScreen {
     this.style = const EasyAdStyle(),
     this.language,
     this.country,
+    this.city,
     this.onViewed,
     this.onTap,
     EasyAdClient? client,
@@ -67,6 +68,9 @@ class EasyAdFullScreen {
   final EasyAdStyle style;
   final String? language;
   final String? country;
+
+  /// Ville de la personne, si votre application la connaît.
+  final String? city;
   final void Function(EasyAdAd ad)? onViewed;
   final void Function(EasyAdAd ad)? onTap;
   final EasyAdClient? _client;
@@ -115,7 +119,7 @@ class EasyAdFullScreen {
   }
 
   Future<EasyAdAd?> _fetch(EasyAdAd? first) =>
-      client.fetchAd(zone: zone, media: media, language: language ?? easyAdLanguage(null), country: country, exclude: [if (first?.id != null) first!.id!]);
+      client.fetchAd(zone: zone, media: media, language: language ?? easyAdLanguage(null), country: country, city: city, exclude: [if (first?.id != null) first!.id!]);
 
   EasyAdNotShown? get _refusal {
     if (_showing) return EasyAdNotShown.busy;
@@ -210,11 +214,16 @@ class _FullScreenAdState extends State<_FullScreenAd> with WidgetsBindingObserve
   late final ViewTracker _tracker;
   late final Timer _timer;
   Duration _clock = Duration.zero;
-  bool _active = true, _muted = true, _ended = false, _videoFailed = false, _mediaReady = false;
+  // Vidéo entière prévue avec le son : il est actif au départ
+  late bool _muted = !(ad.video?.sound ?? false);
+  bool _active = true, _ended = false, _videoFailed = false, _mediaReady = false;
 
   EasyAdAd get ad => widget.ad;
   bool get _playVideo => ad.video != null && !ad.video!.gif && !_videoFailed;
-  String? get _picture => ad.video?.gif == true ? ad.video!.url : (ad.creative?.url ?? ad.imageUrl);
+  // Forme la plus proche de l'écran, gardée si le téléphone tourne pendant la lecture
+  EasyAdSource? _videoShape, _imageShape;
+  bool _shaped = false;
+  String? get _picture => ad.video?.gif == true ? ad.video!.url : (_imageShape?.url ?? ad.creative?.url ?? ad.imageUrl);
   bool get _canClose => _left <= Duration.zero || _ended;
   bool get _last => widget.position == widget.total;
 
@@ -234,6 +243,16 @@ class _FullScreenAdState extends State<_FullScreenAd> with WidgetsBindingObserve
       _tracker.sample(_mediaReady ? 1 : 0, now: DateTime.fromMillisecondsSinceEpoch(0).add(_clock));
       if (_left > Duration.zero) setState(() => _left -= _step);
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_shaped) return;
+    _shaped = true;
+    final r = MediaQuery.sizeOf(context).aspectRatio;
+    _videoShape = EasyAdSource.closest(ad.video?.sources ?? const [], r);
+    _imageShape = EasyAdSource.closest(ad.imageSources, r);
   }
 
   @override
@@ -262,13 +281,16 @@ class _FullScreenAdState extends State<_FullScreenAd> with WidgetsBindingObserve
       return EasyAdVideoPlayer.create(
         context,
         EasyAdVideoRequest(
-          url: v.url, start: v.start, end: v.end, muted: _muted, paused: !_active, fit: BoxFit.contain,
+          url: _videoShape?.url ?? v.url, start: v.start, end: v.end, muted: _muted, paused: !_active, fit: BoxFit.contain,
           onReady: () => _mediaReady = true,
           onEnd: () => setState(() => _ended = true),
-          onError: () => setState(() {
-            _videoFailed = true;
-            _mediaReady = _picture == null;
-          }),
+          onError: () {
+            widget.owner.client.videoFailed(ad);
+            setState(() {
+              _videoFailed = true;
+              _mediaReady = _picture == null;
+            });
+          },
         ),
       );
     }
@@ -296,9 +318,17 @@ class _FullScreenAdState extends State<_FullScreenAd> with WidgetsBindingObserve
         excludeSemantics: true,
         child: Material(
           color: const Color(0xB30B1220),
-          shape: const CircleBorder(),
+          shape: const StadiumBorder(),
           clipBehavior: Clip.antiAlias,
-          child: InkWell(key: key, onTap: onTap, child: SizedBox.square(dimension: 44, child: Center(child: child))),
+          child: InkWell(
+            key: key,
+            onTap: onTap,
+            // Un rond de 44, qui s'allonge quand il porte un mot
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44, maxHeight: 44),
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Center(widthFactor: 1, child: child)),
+            ),
+          ),
         ),
       );
 
@@ -316,7 +346,9 @@ class _FullScreenAdState extends State<_FullScreenAd> with WidgetsBindingObserve
     final app = ad.app;
     final icon = app?.iconUrl;
     final landscape = MediaQuery.sizeOf(context).aspectRatio > 1.1;
-    final overlap = icon != null && media != null && !landscape;
+    // Vidéo ou image en hauteur : elle prend tout l'écran, les textes et le bouton par-dessus, en bas
+    final tall = !landscape && media != null && (_playVideo ? _videoShape : (ad.video?.gif == true ? null : _imageShape))?.ratio == '9:16';
+    final overlap = icon != null && media != null && !landscape && !tall;
 
     final texts = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (icon != null) ...[
@@ -380,7 +412,33 @@ class _FullScreenAdState extends State<_FullScreenAd> with WidgetsBindingObserve
         : Semantics(link: true, label: '${ad.label} : ${ad.title}', child: GestureDetector(key: const Key('easyad-media'), behavior: HitTestBehavior.opaque, onTap: _open, child: media));
 
     final Widget content;
-    if (picture == null || landscape) {
+    if (tall) {
+      content = Align(
+        alignment: Alignment.bottomCenter,
+        child: DecoratedBox(
+          decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x000B1220), Color(0xE60B1220)])),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 48, 20, 14),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                if (icon != null) ...[
+                  ClipRRect(borderRadius: BorderRadius.circular(13), child: Image.network(icon, width: 56, height: 56, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink())),
+                  const SizedBox(width: 12),
+                ],
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    Text(ad.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 17, height: 1.25, fontWeight: FontWeight.w800)),
+                    if (ad.body.isNotEmpty) Text(ad.body, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _soft, fontSize: 14, height: 1.35)),
+                  ]),
+                ),
+              ]),
+              const SizedBox(height: 14),
+              bottom,
+            ]),
+          ),
+        ),
+      );
+    } else if (picture == null || landscape) {
       final panel = Center(child: SingleChildScrollView(child: together));
       content = picture == null ? panel : Row(children: [Expanded(child: SizedBox.expand(child: picture)), Expanded(child: panel)]);
     } else {
@@ -416,6 +474,7 @@ class _FullScreenAdState extends State<_FullScreenAd> with WidgetsBindingObserve
               ),
             ),
           const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x660B1220), Color(0xD90B1220)]))),
+          if (tall) Positioned.fill(child: picture!),
           SafeArea(top: picture == null || landscape, child: content),
           SafeArea(
             child: Align(
@@ -437,7 +496,7 @@ class _FullScreenAdState extends State<_FullScreenAd> with WidgetsBindingObserve
                     label: closeLabel,
                     onTap: _canClose ? widget.onDone : null,
                     child: _canClose
-                        ? Icon(_last ? Icons.close : Icons.skip_next, color: Colors.white, size: 24)
+                        ? _CloseMark(word: _last ? (fr ? 'Fermer' : 'Close') : (fr ? 'Suivante' : 'Next'), icon: _last ? Icons.close : Icons.skip_next)
                         : Text('$seconds', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
                   ),
                 ]),
@@ -447,6 +506,58 @@ class _FullScreenAdState extends State<_FullScreenAd> with WidgetsBindingObserve
         ]),
       ),
     );
+  }
+}
+
+/// « Fermer » et sa croix ; après deux secondes, le texte se replie et seule la croix reste.
+class _CloseMark extends StatefulWidget {
+  const _CloseMark({required this.word, required this.icon});
+  final String word;
+  final IconData icon;
+
+  @override
+  State<_CloseMark> createState() => _CloseMarkState();
+}
+
+class _CloseMarkState extends State<_CloseMark> {
+  bool _open = true;
+  late final Timer _timer = Timer(const Duration(milliseconds: 2200), () => setState(() => _open = false));
+
+  @override
+  void initState() {
+    super.initState();
+    _timer;
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final time = MediaQuery.maybeOf(context)?.disableAnimations ?? false ? Duration.zero : const Duration(milliseconds: 450);
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      ClipRect(
+        child: AnimatedAlign(
+          duration: time,
+          curve: Curves.easeInOut,
+          alignment: Alignment.centerLeft,
+          widthFactor: _open ? 1 : 0,
+          heightFactor: 1,
+          child: AnimatedOpacity(
+            duration: time,
+            opacity: _open ? 1 : 0,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 4, right: 6),
+              child: Text(widget.word, maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ),
+      ),
+      Icon(widget.icon, color: Colors.white, size: 24),
+    ]);
   }
 }
 
@@ -487,6 +598,7 @@ class EasyAdAppOpen extends StatefulWidget {
     this.style = const EasyAdStyle(),
     this.language,
     this.country,
+    this.city,
     this.canShow,
     this.client,
   });
@@ -512,7 +624,7 @@ class EasyAdAppOpen extends StatefulWidget {
   final Duration? closeAfter;
   final int? adsInRow;
   final EasyAdStyle style;
-  final String? language, country;
+  final String? language, country, city;
 
   /// Votre dernier mot, juste avant l'affichage (abonné, paiement en cours…).
   final bool Function()? canShow;
@@ -526,7 +638,7 @@ class _EasyAdAppOpenState extends State<EasyAdAppOpen> with WidgetsBindingObserv
   EasyAdClient get _client => widget.client ?? EasyAd.client;
   late final EasyAdFullScreen _ad = EasyAdFullScreen(
     zone: widget.zone, media: widget.media, closeAfter: widget.closeAfter, adsInRow: widget.adsInRow, style: widget.style,
-    language: widget.language, country: widget.country, client: widget.client, preload: false,
+    language: widget.language, country: widget.country, city: widget.city, client: widget.client, preload: false,
   );
   late final EasyAdAppOpenPolicy _policy = EasyAdAppOpenPolicy(
     storage: _client.storage, minInterval: widget.minInterval, minBackground: widget.minBackground, skipFirstLaunches: widget.skipFirstLaunches,

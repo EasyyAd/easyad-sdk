@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EasyAdClient } from '../src/client.js';
-import { AppOpenPolicy, adsInRow, closeDelay, FullScreenController } from '../src/fullscreen-logic.js';
+import { AppOpenPolicy, adsInRow, closeDelay, closestSource, FullScreenController } from '../src/fullscreen-logic.js';
 
 const memory = () => { const m = new Map(); return { getItem: async (k) => m.get(k) ?? null, setItem: async (k, v) => { m.set(k, v); }, m }; };
 const clock = (t = 1_000_000) => { const now = () => now.t; now.t = t; return now; };
@@ -15,7 +15,7 @@ test('média et tailles demandés, vidéo et visuel reçus', async () => {
   const ad = await c.fetchAd({ zone: 'z', media: 'video', sizes: ['320x50', 'nimporte', '300x250'] });
   assert.equal(url.searchParams.get('media'), 'video');
   assert.equal(url.searchParams.get('sizes'), '320x50,300x250');
-  assert.deepEqual(ad.video, { url: 'https://cdn/v.mp4', gif: false, start: 2.5, end: 12.5 });
+  assert.deepEqual(ad.video, { url: 'https://cdn/v.mp4', gif: false, start: 2.5, end: 12.5, sound: false, sources: [] });
   assert.deepEqual(ad.creative, { url: 'https://cdn/b.gif', width: 320, height: 50 });
   assert.equal(ad.imageUrl, null);
   raw.video = { url: 'http://cdn/v.mp4' }; raw.creative = { url: 'https://cdn/b.gif', w: 0, h: 50 };
@@ -91,4 +91,24 @@ test('annonces à la suite : le code, puis la zone, puis une seule', () => {
   assert.equal(adsInRow(1, { adsInRow: 2 }), 1);
   assert.equal(adsInRow(undefined, { adsInRow: null }), 1);
   assert.equal(adsInRow(9, null), 2);
+});
+
+test('formes : la vidéo la plus proche de l\'écran, le son prévu, et la vue au prix de l\'image si la vidéo n\'a pas pu être lue', async () => {
+  const calls = [];
+  const fetch = async (u, o) => {
+    calls.push({ url: new URL(u), body: o.body && JSON.parse(o.body) });
+    return { ok: true, status: 200, headers: { get: () => null }, json: async () => (o.method === 'POST' ? { counted: true } : { ad: {
+      id: 'a', token: 't'.repeat(32), click_url: 'https://go/x', title: 'T', body: 'B', image_url: 'https://cdn/i.jpg',
+      image_sources: [{ url: 'https://cdn/i916.jpg', ratio: '9:16', w: 1080, h: 1920 }, { url: 'http://non', ratio: '1:1', w: 1, h: 1 }],
+      video: { url: 'https://cdn/v.mp4', gif: false, start: 0, end: 45, sound: true, sources: [{ url: 'https://cdn/v916.mp4', ratio: '9:16', w: 720, h: 1280 }, { url: 'https://cdn/v11.mp4', ratio: '1:1', w: 720, h: 720 }] } } }) };
+  };
+  const c = new EasyAdClient({ appId: 'ea-app-abcdefghij0123456789', fetch });
+  const ad = await c.fetchAd({ zone: 'z', city: ' Bouaké ' });
+  assert.equal(calls[0].url.searchParams.get('city'), 'Bouaké');
+  assert.equal(ad.video.sound, true);
+  assert.equal(ad.imageSources.length, 1);
+  assert.equal(closestSource(ad.video.sources, 390, 844).url, 'https://cdn/v916.mp4');
+  assert.equal(closestSource(ad.video.sources, 844, 390), null);                 // aucune forme large : la vidéo d'origine
+  await c.markViewed(ad, { shown: 'image' });
+  assert.equal(calls.at(-1).body.shown, 'image');
 });
